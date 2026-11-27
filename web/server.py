@@ -141,6 +141,22 @@ class Handler(BaseHTTPRequestHandler):
             type(updated["onlineFee"]) is not int or not 0 <= updated["onlineFee"] < 10000
         ):
             raise ValueError("Informe uma taxa entre 0% e 99,99%.")
+        if "company" in updated:
+            company = updated["company"]
+            limits = {"name": 120, "email": 150, "phone": 40, "logo": 350000}
+            if not isinstance(company, dict) or any(
+                not isinstance(company.get(key, ""), str) or len(company.get(key, "")) > limit
+                for key, limit in limits.items()
+            ):
+                raise ValueError("Dados da empresa inválidos.")
+            logo = company.get("logo", "")
+            if logo:
+                encoded = logo.removeprefix("data:image/webp;base64,")
+                if encoded == logo:
+                    raise ValueError("Logo inválida.")
+                decoded = b64decode(encoded, validate=True)
+                if not decoded.startswith(b"RIFF") or decoded[8:12] != b"WEBP":
+                    raise ValueError("Logo inválida.")
         with database() as db:
             current, raw = db.execute("SELECT versao, dados FROM kombito_web_estado WHERE id = 1").rows[0]
             if current != revision:
@@ -150,6 +166,8 @@ class Handler(BaseHTTPRequestHandler):
             saved.update({key: updated[key] for key in COLLECTIONS})
             if "onlineFee" in updated:
                 saved["onlineFee"] = updated["onlineFee"]
+            if "company" in updated:
+                saved["company"] = {key: company.get(key, "").strip() for key in limits}
             result = db.execute(
                 "UPDATE kombito_web_estado SET versao = versao + 1, dados = ? WHERE id = 1 AND versao = ?",
                 [json.dumps(saved, allow_nan=False), revision],

@@ -10,6 +10,12 @@
   aside { background:#090909; border-right:1px solid var(--line); padding:24px 16px; }
   .brand { display:flex; align-items:center; gap:12px; padding:0 8px; margin-bottom:36px; font-weight:800; font-size:1.4rem; }
   .mark { display:grid; place-items:center; width:38px; height:38px; border-radius:10px; background:var(--accent); color:#191005; }
+  .brand .mark, .brand img { flex:none; }
+  .brand img { width:38px; height:38px; border-radius:8px; object-fit:contain; background:#fff; }
+  .brand [hidden], .company-logo[hidden] { display:none; }
+  #brand-name { min-width:0; overflow-wrap:anywhere; }
+  .company-form { max-width:560px; padding:20px; }
+  .company-logo { display:block; width:96px; height:96px; object-fit:contain; border-radius:8px; background:#fff; }
   nav { display:grid; gap:7px; }
   button, input, select { font:inherit; min-height:42px; }
   button { border:1px solid var(--line); background:var(--panel); color:var(--text); padding:9px 14px; border-radius:8px; cursor:pointer; }
@@ -26,6 +32,10 @@
   .list { border:1px solid var(--line); border-radius:12px; background:var(--panel); margin-top:25px; }
   .row { padding:14px 18px; }
   .recipe-actions { display:flex; gap:6px; flex-wrap:wrap; justify-content:flex-end; }
+  .recipe-footer { display:flex; flex-wrap:wrap; gap:8px; align-items:center; border-top:1px solid var(--line); padding-top:14px; margin-top:16px; }
+  .recipe-footer button { flex:0 0 auto; }
+  .recipe-footer .close { margin-left:auto; }
+  .recipe-footer .danger { color:#ffb7ae; }
   .row + .row { border-top:1px solid var(--line); }
   .row small { display:block; margin-top:4px; }
   .sale { padding:14px 18px; }
@@ -80,7 +90,7 @@
   @media(max-width:620px) { nav { grid-template-columns:repeat(3,minmax(0,1fr)); } }
 </style>
 <aside>
-  <div class="brand"><span class="mark" aria-hidden="true">K</span> Kombito</div>
+  <div class="brand"><span class="mark" aria-hidden="true">K</span><img alt="" hidden><span id="brand-name">Kombito</span></div>
   <nav aria-label="Menu">
     <button data-page="recipes">Pratos</button>
     <button data-page="supplies">Insumos</button>
@@ -89,6 +99,7 @@
     <button data-page="sales">Vendas</button>
     <button data-page="labels">Etiquetas</button>
     <button data-page="settings">Configurações</button>
+    <button data-page="company">Empresa</button>
   </nav>
 </aside>
 <main id="content" tabindex="-1">
@@ -128,6 +139,7 @@
   const format = amount => money.format(amount);
   const DEFAULT_ONLINE_FEE = 1669;
   let onlineFee = imported?.onlineFee ?? DEFAULT_ONLINE_FEE;
+  let company = imported?.company ?? {name:"",email:"",phone:"",logo:""};
   const FEE_SCALE = 10000;
   const describe = (amount, unit) => `${amount.toLocaleString("pt-BR")} ${unit === "un" ? "un." : unit}`;
   function purchaseAmount(quantity, useUnit, buyUnit, equivalent) {
@@ -164,7 +176,7 @@
   let revision = imported?.revision;
   let saving = false;
   let conflict = false;
-  const serializeState = () => JSON.stringify({supplies,recipes,sales,drinks,onlineFee});
+  const serializeState = () => JSON.stringify({supplies,recipes,sales,drinks,onlineFee,company});
   let savedState = serializeState();
   saveStatus.textContent = "Piloto · conectado ao Turso";
   async function persistState() {
@@ -260,6 +272,7 @@
     return recipe.items.reduce((sum,item) => sum + itemCost(item),0);
   }
   const pages = {
+    company:{title:"Empresa",action:"",open:null},
     settings:{title:"Configurações",action:"",open:null},
     recipes:{title:"Pratos", action:"Novo prato", open:newRecipe},
     supplies:{title:"Insumos", action:"Novo insumo", open:() => editSupply()},
@@ -309,6 +322,12 @@
   }
   function render(message = "") {
     void persistState();
+    const brand = document.querySelector(".brand");
+    const logo = brand.querySelector("img");
+    logo.hidden = !company.logo;
+    if (company.logo) logo.src = company.logo;
+    brand.querySelector(".mark").hidden = Boolean(company.logo);
+    brand.querySelector("#brand-name").textContent = company.name || "Kombito";
     const page = pages[current];
     salesFilters.hidden = current !== "sales";
     notice.textContent = message && serializeState() === savedState ? message : "";
@@ -324,6 +343,10 @@
     list.classList.toggle("label-workspace",current === "labels");
     if (current === "labels") {
       openLabels();
+      return;
+    }
+    if (current === "company") {
+      renderCompany();
       return;
     }
     if (current === "settings") {
@@ -422,6 +445,73 @@
       }
     }
     if (!list.childElementCount) list.append(row("Nenhum prato com custo calculado","Adicione insumos em Pratos para começar."));
+  }
+  function renderCompany() {
+    list.innerHTML = `<form class="company-form">
+      <label>Nome da empresa<input name="companyName" maxlength="120" required></label>
+      <div class="pair"><label>E-mail<input name="email" type="email" maxlength="150"></label>
+      <label>Telefone<input name="phone" type="tel" maxlength="40"></label></div>
+      <label>Logo<input name="logo" type="file" accept="image/png,image/jpeg,image/webp"></label>
+      <img class="company-logo" alt="Prévia da logo" hidden>
+      <div class="actions"><button type="button" id="remove-logo" hidden>Remover logo</button>
+      <button class="primary" type="submit">Salvar empresa</button></div><output aria-live="polite"></output>
+      </form>`;
+    const form = list.querySelector("form");
+    const fields = form.elements;
+    const image = form.querySelector("img");
+    const remove = form.querySelector("#remove-logo");
+    const submitButton = form.querySelector('[type="submit"]');
+    const status = form.querySelector("output");
+    let logo = company.logo;
+    fields.companyName.value = company.name;
+    fields.email.value = company.email;
+    fields.phone.value = company.phone;
+    const preview = () => {
+      image.hidden = remove.hidden = !logo;
+      if (logo) image.src = logo;
+      else image.removeAttribute("src");
+    };
+    preview();
+    fields.logo.addEventListener("change", async () => {
+      const file = fields.logo.files[0];
+      if (!file) return;
+      submitButton.disabled = fields.logo.disabled = remove.disabled = true;
+      try {
+        logo = await companyLogo(file);
+        preview();
+        status.textContent = "";
+      } catch {
+        status.textContent = "Escolha uma imagem PNG, JPG ou WebP de até 5 MB.";
+      } finally {
+        submitButton.disabled = fields.logo.disabled = remove.disabled = false;
+        fields.logo.value = "";
+      }
+    });
+    remove.addEventListener("click",() => { logo = ""; preview(); });
+    onSubmit(form,(values,result) => {
+      const name = values.companyName.value.trim();
+      if (!name) { result.textContent = "Informe o nome da empresa."; return; }
+      company = {name,email:values.email.value.trim(),phone:values.phone.value.trim(),logo};
+      render();
+    });
+  }
+  async function companyLogo(file) {
+    if (!["image/png","image/jpeg","image/webp"].includes(file.type) || file.size > 5 * 1024 * 1024) {
+      throw new Error("Imagem inválida");
+    }
+    const bitmap = await createImageBitmap(file);
+    try {
+      const scale = Math.min(1,384 / Math.max(bitmap.width,bitmap.height));
+      const canvas = document.createElement("canvas");
+      canvas.width = Math.max(1,Math.round(bitmap.width * scale));
+      canvas.height = Math.max(1,Math.round(bitmap.height * scale));
+      canvas.getContext("2d").drawImage(bitmap,0,0,canvas.width,canvas.height);
+      const logo = canvas.toDataURL("image/webp",0.85);
+      if (!logo.startsWith("data:image/webp;base64,") || logo.length > 350000) throw new Error("Imagem inválida");
+      return logo;
+    } finally {
+      bitmap.close();
+    }
   }
   function show(title, markup) {
     document.querySelector("#editor-title").textContent = title;
@@ -794,16 +884,19 @@
     }
     const cost = costOf(recipe);
     if (recipe.items.length) ingredients.append(element("p",cost == null ? "Custo do prato indisponível." : `Custo por prato: ${format(cost)}`));
-    body.append(button("Renomear prato",() => recipeNameForm(
+    const footer = element("div","","recipe-footer");
+    const close = body.querySelector(".close");
+    body.append(footer);
+    footer.append(button("Renomear prato",() => recipeNameForm(
       "Renomear prato","Salvar nome",recipe.name,name => {
         recipe.name = name;
         render();
         editRecipe(recipe);
       },
     )));
-    body.append(button("Excluir prato",() => confirmRemoval(recipe.name,() => {
+    footer.append(button("Excluir prato",() => confirmRemoval(recipe.name,() => {
       recipes.splice(recipes.indexOf(recipe),1);
-    })));
+    }),"danger"),close);
     if (!supplies.length) {
       form.replaceWith(element("p","Cadastre um insumo para adicionar ao prato."));
       return;
@@ -817,7 +910,7 @@
         add.hidden = true;
         supplySearch.focus();
       },"primary");
-      form.before(add);
+      footer.prepend(add);
     }
     const update = () => {
       const supply = supplies[fields.supply.value];
