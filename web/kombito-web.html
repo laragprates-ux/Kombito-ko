@@ -494,6 +494,71 @@
       company = {name,email:values.email.value.trim(),phone:values.phone.value.trim(),logo};
       render();
     });
+    if (imported?.canManageUsers) {
+      const users = element("section","","company-form");
+      list.append(users);
+      void renderUsers(users);
+    }
+  }
+  async function renderUsers(section) {
+    section.replaceChildren(element("h2","Usuários da empresa"));
+    const status = element("p","Carregando usuários…","muted");
+    status.setAttribute("role","status");
+    status.tabIndex = -1;
+    section.append(status);
+    try {
+      const response = await fetch("/usuarios");
+      if (!response.ok) throw new Error("Não foi possível listar os usuários.");
+      const {users,limit,used} = await response.json();
+      status.textContent = `${used} de ${limit} acessos ativos`;
+      const entries = element("div");
+      const request = async (data, control, result) => {
+        control.disabled = true;
+        try {
+          const response = await fetch("/usuarios",{
+            method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify(data),
+          });
+          if (!response.ok) {
+            const error = await response.json();
+            throw new Error(error.message ?? "Não foi possível salvar o usuário.");
+          }
+          await renderUsers(section);
+          section.querySelector('[role="status"]').focus();
+        } catch (error) {
+          result.textContent = error.message || "Não foi possível salvar o usuário.";
+        } finally {
+          control.disabled = false;
+        }
+      };
+      for (const user of users) {
+        const detail = `${user.login} · ${user.active ? "Ativo" : "Inativo"}`;
+        if (user.fixed) {
+          entries.append(row(user.name,detail));
+          continue;
+        }
+        const entry = row(user.name,detail);
+        const toggle = button(user.active ? "Desativar" : "Reativar",() => {
+          void request({action:user.active ? "deactivate" : "activate",login:user.login},toggle,status);
+        });
+        toggle.disabled = !user.active && used >= limit;
+        entry.append(toggle);
+        entries.append(entry);
+      }
+      section.append(entries);
+      if (used >= limit) return;
+      const form = document.createElement("form");
+      form.innerHTML = `<label>Nome<input name="displayName" maxlength="120" required></label>
+        <div class="pair"><label>Login<input name="login" minlength="3" maxlength="32" autocapitalize="none" autocomplete="off" required></label>
+        <label>Senha<input name="password" type="password" minlength="12" maxlength="64" autocomplete="new-password" required></label></div>
+        ${submit("Cadastrar usuário")}`;
+      section.append(form);
+      onSubmit(form,(fields,result) => {
+        void request({action:"create",name:fields.displayName.value,login:fields.login.value,password:fields.password.value},
+          form.querySelector("button"),result);
+      });
+    } catch {
+      status.textContent = "Não foi possível listar os usuários.";
+    }
   }
   async function companyLogo(file) {
     if (!["image/png","image/jpeg","image/webp"].includes(file.type) || file.size > 5 * 1024 * 1024) {
