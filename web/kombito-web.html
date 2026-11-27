@@ -1,0 +1,888 @@
+<!doctype html>
+<html lang="pt-BR">
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Kombito</title>
+<style>
+  :root { color-scheme:dark; --bg:#111110; --panel:#191918; --line:#302e2a; --text:#f7f4ed; --muted:#bcb7aa; --accent:#ffae29; font:16px system-ui,sans-serif; }
+  * { box-sizing:border-box; }
+  body { margin:0; background:var(--bg); color:var(--text); display:grid; grid-template-columns:220px minmax(0,1fr); min-height:100vh; }
+  aside { background:#090909; border-right:1px solid var(--line); padding:24px 16px; }
+  .brand { display:flex; align-items:center; gap:12px; padding:0 8px; margin-bottom:36px; font-weight:800; font-size:1.4rem; }
+  .mark { display:grid; place-items:center; width:38px; height:38px; border-radius:10px; background:var(--accent); color:#191005; }
+  nav { display:grid; gap:7px; }
+  button, input, select { font:inherit; min-height:42px; }
+  button { border:1px solid var(--line); background:var(--panel); color:var(--text); padding:9px 14px; border-radius:8px; cursor:pointer; }
+  nav button { text-align:left; border-color:transparent; background:transparent; color:var(--muted); }
+  nav button[aria-current="page"] { color:var(--accent); background:#2b2112; border-color:#503613; font-weight:700; }
+  button:hover { filter:brightness(1.16); }
+  button:focus-visible, input:focus-visible, select:focus-visible { outline:2px solid var(--accent); outline-offset:3px; }
+  .primary { background:var(--accent); color:#191005; border-color:var(--accent); font-weight:750; }
+  main { width:min(100%,1020px); padding:40px clamp(16px,5vw,60px); }
+  .top, .row, .actions { display:flex; align-items:center; justify-content:space-between; gap:12px; }
+  h1 { font-size:clamp(1.8rem,5vw,2.55rem); margin:0; letter-spacing:-.04em; }
+  h2 { margin:0 0 18px; }
+  .muted, small { color:var(--muted); }
+  .list { border:1px solid var(--line); border-radius:12px; background:var(--panel); margin-top:25px; }
+  .row { padding:14px 18px; }
+  .recipe-actions { display:flex; gap:6px; flex-wrap:wrap; justify-content:flex-end; }
+  .row + .row { border-top:1px solid var(--line); }
+  .row small { display:block; margin-top:4px; }
+  .sale { padding:14px 18px; }
+  .sale + .sale { border-top:1px solid var(--line); }
+  .sale .row { padding:0; }
+  .amounts { display:grid; grid-template-columns:repeat(auto-fit,minmax(110px,1fr)); gap:12px; margin:14px 0 0; }
+  .amounts dt { color:var(--muted); font-size:.88rem; }
+  .amounts dd { margin:4px 0 0; font-weight:700; }
+  .sales-filters { margin-top:20px; }
+  .sales-filters label { margin:0; }
+  .date-range { margin-top:12px; }
+  .date-range[hidden], .sales-filters[hidden], #meal-fields[hidden] { display:none; }
+  dialog { color:var(--text); width:min(560px,calc(100% - 24px)); border:1px solid var(--line); background:var(--panel); border-radius:14px; padding:22px; }
+  dialog::backdrop { background:#000b; }
+  details { margin:14px 0; }
+  summary { cursor:pointer; color:var(--accent); }
+  label { display:block; margin:12px 0; font-weight:600; }
+  input, select { color:var(--text); display:block; width:100%; margin-top:5px; background:#111; border:1px solid #57524a; border-radius:7px; padding:8px; }
+  .pair { display:grid; grid-template-columns:1fr 1fr; gap:12px; }
+  .actions { justify-content:flex-end; margin-top:16px; flex-wrap:wrap; }
+  output { display:block; color:var(--accent); margin-top:12px; }
+  output:empty { display:none; }
+  #content:focus { outline:none; }
+  .list.label-workspace { background:transparent; border:0; }
+  .label-layout { display:grid; grid-template-columns:minmax(0,1.15fr) minmax(0,1fr); gap:18px; align-items:start; }
+  .label-controls, .label-preview { border:1px solid var(--line); border-radius:16px; padding:clamp(16px,2.5vw,24px); }
+  .label-controls { background:var(--panel); }
+  .label-controls h2, .label-preview h2 { margin:0 0 6px; font-size:1.12rem; }
+  .label-controls label { font-size:.88rem; }
+  .label-controls [hidden] { display:none; }
+  #label-guidance { margin:6px 0; color:var(--muted); font-size:.8rem; line-height:1.45; }
+  .label-preview { background:#211e18; }
+  .label-paper { margin:22px 0 15px; padding:18px; border-radius:10px; background:#fffdf6; color:#292215; box-shadow:0 6px 18px #0004; overflow-wrap:anywhere; }
+  .label-paper h3 { margin:0 0 14px; padding-bottom:12px; border-bottom:1px solid #e2d9c6; font-size:1.18rem; line-height:1.15; }
+  .label-paper dl { margin:0; display:grid; gap:9px; }
+  .label-paper dl div { display:flex; justify-content:space-between; align-items:baseline; gap:8px; }
+  .label-paper dt { font-size:.78rem; color:#60523c; }
+  .label-paper dd { margin:0; text-align:right; font-size:.85rem; font-weight:700; }
+  .label-paper p { margin:12px 0 0; font-size:.78rem; }
+  dialog:has(.label-sheet-frame) { width:min(850px,calc(100% - 24px)); }
+  .label-sheet-frame { display:block; width:100%; height:min(62vh,540px); margin-bottom:14px; border:1px solid var(--line); border-radius:8px; background:#fff; }
+  @media(max-width:820px) { .label-layout { grid-template-columns:1fr; } }
+  @media(max-width:620px) { body { display:block; } aside { padding:12px; border-right:0; border-bottom:1px solid var(--line); } .brand { margin-bottom:12px; } nav { grid-template-columns:repeat(5,minmax(0,1fr)); gap:3px; } nav button { text-align:center; padding-inline:3px; font-size:.84rem; } main { padding:24px 14px; } .row { padding:12px; } }
+  @media(max-width:620px) { nav { grid-template-columns:repeat(3,minmax(0,1fr)); } }
+</style>
+<aside>
+  <div class="brand"><span class="mark" aria-hidden="true">K</span> Kombito</div>
+  <nav aria-label="Menu">
+    <button data-page="recipes">Pratos</button>
+    <button data-page="supplies">Insumos</button>
+    <button data-page="prices">Preços</button>
+    <button data-page="drinks">Bebidas</button>
+    <button data-page="sales">Vendas</button>
+    <button data-page="labels">Etiquetas</button>
+  </nav>
+</aside>
+<main id="content" tabindex="-1">
+  <small id="data-source" role="status"></small> <button id="retry-save" type="button" hidden>Tentar salvar novamente</button>
+  <div class="top"><h1></h1><button id="primary" class="primary"></button></div>
+  <section id="sales-filters" class="sales-filters" aria-label="Filtrar vendas" hidden>
+    <div class="pair">
+      <label>Período<select id="sales-period">
+        <option value="all">Todas as datas</option>
+        <option value="today">Hoje</option>
+        <option value="yesterday">Ontem</option>
+        <option value="last-two">Ontem e hoje</option>
+        <option value="3">Últimos 3 dias</option>
+        <option value="7">Últimos 7 dias</option>
+        <option value="custom">Período específico</option>
+      </select></label>
+      <label>Organizar por data<select id="sales-order"><option value="newest">Mais recentes primeiro</option><option value="oldest">Mais antigas primeiro</option></select></label>
+    </div>
+    <div id="date-range" class="pair date-range" hidden>
+      <label>De<input id="sales-from" type="date"></label>
+      <label>Até<input id="sales-to" type="date"></label>
+    </div>
+  </section>
+  <section class="list" id="list"></section>
+  <output id="notice" aria-live="polite"></output>
+</main>
+<dialog id="editor" aria-labelledby="editor-title">
+  <h2 id="editor-title"></h2>
+  <div id="editor-body"></div>
+</dialog>
+<script id="turso-data" type="application/json">null</script>
+<script>
+  const imported = JSON.parse(document.querySelector("#turso-data").textContent);
+  const units = Object.assign(Object.create(null),
+    { g:["massa",1], kg:["massa",1000], ml:["volume",1], L:["volume",1000], un:["contagem",1] },imported?.units);
+  const money = new Intl.NumberFormat("pt-BR",{style:"currency",currency:"BRL"});
+  const format = amount => money.format(amount);
+  const IFOOD_FEE = 1669;
+  const FEE_SCALE = 10000;
+  const describe = (amount, unit) => `${amount.toLocaleString("pt-BR")} ${unit === "un" ? "un." : unit}`;
+  function purchaseAmount(quantity, useUnit, buyUnit, equivalent) {
+    const [useGroup, useScale] = units[useUnit];
+    const [buyGroup, buyScale] = units[buyUnit];
+    return useGroup === buyGroup ? quantity * useScale / buyScale : quantity * equivalent;
+  }
+  function saleTotals(quantity, price, cost, isIfood, drinks = []) {
+    const revenue = drinks.reduce((sum,item) => sum + Math.round(item.price * 100) * item.quantity,Math.round(price * 100) * quantity);
+    const fee = isIfood ? Math.round(revenue * IFOOD_FEE / FEE_SCALE) : 0;
+    const supplies = Math.round(drinks.reduce((sum,item) => sum + item.cost * item.quantity,cost * quantity) * 100);
+    return {revenue,fee,supplies,profit:revenue-fee-supplies};
+  }
+  function pricesForProfit(cost, target) {
+    const direct = Math.ceil((cost + target) * 100 - 1e-9);
+    const ifood = Math.ceil(direct * FEE_SCALE / (FEE_SCALE - IFOOD_FEE));
+    return {direct:direct / 100,ifood:ifood / 100};
+  }
+  const supplies = imported?.supplies ?? [
+    {name:"Arroz", amount:5, unit:"kg", cost:40, yield:{before:.5,beforeUnit:"kg",after:1500,afterUnit:"g"}},
+    {name:"Molho de tomate", amount:1, unit:"L", cost:12},
+    {name:"Ovos", amount:12, unit:"un", cost:18},
+    {name:"Carne para bife", amount:1, unit:"kg", cost:45, yield:{before:1,beforeUnit:"kg",after:9,afterUnit:"un"}},
+  ];
+  const recipes = imported?.recipes ?? [
+    {name:"Prato de teste", items:[{supply:0, amount:300, unit:"g", prepared:true, bought:.1},{supply:1, amount:200, unit:"ml", equivalent:0}]},
+    {name:"Prato com bife", items:[{supply:3, amount:1, unit:"un", prepared:true, bought:1/9}]},
+  ];
+  const sales = imported?.sales ?? [];
+  const drinks = imported?.drinks ?? [];
+  const saveStatus = document.querySelector("#data-source");
+  const retrySave = document.querySelector("#retry-save");
+  let revision = imported?.revision;
+  let saving = false;
+  let conflict = false;
+  const serializeState = () => JSON.stringify({supplies,recipes,sales,drinks});
+  let savedState = serializeState();
+  saveStatus.textContent = "Piloto · conectado ao Turso";
+  async function persistState() {
+    if (saving || conflict || !Number.isInteger(revision)) return;
+    const state = serializeState();
+    if (state === savedState) return;
+    saving = true;
+    retrySave.hidden = true;
+    saveStatus.textContent = "Salvando no banco…";
+    try {
+      const response = await fetch("/estado", {
+        method:"POST", headers:{"Content-Type":"application/json"},
+        body:JSON.stringify({revision,state:JSON.parse(state)}),
+      });
+      if (response.status === 409) {
+        conflict = true;
+        saveStatus.textContent = "Outra sessão alterou os dados. Esta alteração não foi salva. Reabra a página para conferir e refazer a alteração.";
+        return;
+      }
+      if (!response.ok) throw new Error("Falha ao salvar");
+      revision = (await response.json()).revision;
+      savedState = state;
+      saveStatus.textContent = "Piloto · alterações salvas no Turso";
+    } catch {
+      saveStatus.textContent = "A alteração ainda não foi salva no banco.";
+      retrySave.hidden = false;
+      return;
+    } finally {
+      saving = false;
+    }
+    if (serializeState() !== savedState) void persistState();
+  }
+  retrySave.addEventListener("click", persistState);
+  window.addEventListener("beforeunload", event => {
+    if (serializeState() !== savedState) { event.preventDefault(); event.returnValue = ""; }
+  });
+  let current = "recipes";
+  const main = document.querySelector("main");
+  const list = document.querySelector("#list");
+  const primary = document.querySelector("#primary");
+  const notice = document.querySelector("#notice");
+  const editor = document.querySelector("#editor");
+  const body = document.querySelector("#editor-body");
+  const menu = [...document.querySelectorAll("nav button")];
+  const salesFilters = document.querySelector("#sales-filters");
+  const salesPeriod = document.querySelector("#sales-period");
+  const salesOrder = document.querySelector("#sales-order");
+  const dateRange = document.querySelector("#date-range");
+  const salesFrom = document.querySelector("#sales-from");
+  const salesTo = document.querySelector("#sales-to");
+  const saoPauloDate = new Intl.DateTimeFormat("en", {timeZone:"America/Sao_Paulo",year:"numeric",month:"2-digit",day:"2-digit"});
+  function todayInSaoPaulo(now = new Date()) {
+    const parts = Object.fromEntries(saoPauloDate.formatToParts(now).map(part => [part.type,part.value]));
+    return `${parts.year}-${parts.month}-${parts.day}`;
+  }
+  function daysBefore(date, days) {
+    const day = new Date(date + "T00:00:00Z");
+    day.setUTCDate(day.getUTCDate() - days);
+    return day.toISOString().slice(0,10);
+  }
+  function salesInPeriod(entries, period, from, to, order, today) {
+    if (period === "today") from = to = today;
+    if (period === "yesterday") from = to = daysBefore(today,1);
+    if (period === "last-two" || period === "3" || period === "7") {
+      from = daysBefore(today,period === "last-two" ? 1 : Number(period) - 1);
+      to = today;
+    }
+    const filtered = period === "all" ? [...entries] : entries.filter(sale => sale.date && sale.date >= from && sale.date <= to);
+    return filtered.sort((first,second) => {
+      if (!first.date || !second.date) return Number(!first.date) - Number(!second.date);
+      const comparison = first.date.localeCompare(second.date);
+      return order === "oldest" ? comparison : -comparison;
+    });
+  }
+  function yieldPurchase(amount, unit, buyUnit, prepared) {
+    if (!prepared || units[unit][0] !== units[prepared.afterUnit][0] ||
+        units[buyUnit][0] !== units[prepared.beforeUnit][0]) return null;
+    const ready = purchaseAmount(amount,unit,prepared.afterUnit,0);
+    return (ready / prepared.after) * purchaseAmount(prepared.before,prepared.beforeUnit,buyUnit,0);
+  }
+  function quantityBought(item) {
+    const supply = supplies[item.supply];
+    return item.prepared
+      ? (yieldPurchase(item.amount,item.unit,supply.unit,supply.yield) ?? item.bought)
+      : purchaseAmount(item.amount,item.unit,supply.unit,item.equivalent);
+  }
+  function itemCost(item) {
+    const supply = supplies[item.supply];
+    return quantityBought(item) * supply.cost / supply.amount;
+  }
+  function costOf(recipe) {
+    if (recipe.items.some(item => item.missing)) return null;
+    return recipe.items.reduce((sum,item) => sum + itemCost(item),0);
+  }
+  const pages = {
+    recipes:{title:"Pratos", action:"Novo prato", open:newRecipe},
+    supplies:{title:"Insumos", action:"Novo insumo", open:() => editSupply()},
+    prices:{title:"Preços", action:"", open:null},
+    drinks:{title:"Bebidas", action:"Nova bebida", open:() => editDrink()},
+    labels:{title:"Etiquetas",action:"",open:null},
+    sales:{title:"Vendas", action:"Registrar venda", open:() => newSale()},
+  };
+  function element(tag, value, css) {
+    const node = document.createElement(tag);
+    node.textContent = value;
+    if (css) node.className = css;
+    return node;
+  }
+  function button(label, action, css) {
+    const node = element("button", label, css);
+    node.type = "button";
+    node.addEventListener("click", action);
+    return node;
+  }
+  function row(title, subtitle, action, open) {
+    const node = element("div", "", "row");
+    const text = element("div", "");
+    text.append(element("strong", title), element("small", subtitle));
+    node.append(text);
+    if (action) node.append(button(action, open));
+    return node;
+  }
+  function salesCard(title,subtitle,totals,edit,remove) {
+    const card = element("article","","sale");
+    const heading = row(title,subtitle);
+    if (edit) {
+      const actions = element("div","","actions");
+      actions.append(button("Editar",edit),button("Excluir",remove));
+      heading.append(actions);
+    }
+    card.append(heading);
+    const amounts = element("dl","","amounts");
+    const labels = {revenue:"Total vendido",fee:"Ficou com o iFood",supplies:"Custo dos produtos",profit:"Seu lucro"};
+    for (const [key,label] of Object.entries(labels)) {
+      const metric = element("div","");
+      metric.append(element("dt",label),element("dd",totals[key] == null ? "Não informado" : format(totals[key] / 100)));
+      amounts.append(metric);
+    }
+    card.append(amounts);
+    return card;
+  }
+  function render(message = "") {
+    void persistState();
+    const page = pages[current];
+    salesFilters.hidden = current !== "sales";
+    notice.textContent = message && serializeState() === savedState ? message : "";
+    main.querySelector("h1").textContent = page.title;
+    primary.hidden = !page.action;
+    primary.textContent = page.action;
+    primary.onclick = page.open;
+    for (const item of menu) {
+      if (item.dataset.page === current) item.setAttribute("aria-current","page");
+      else item.removeAttribute("aria-current");
+    }
+    list.replaceChildren();
+    list.classList.toggle("label-workspace",current === "labels");
+    if (current === "labels") {
+      openLabels();
+      return;
+    }
+    if (current === "recipes") for (const recipe of recipes) {
+      const cost = costOf(recipe);
+      const detail = !recipe.items.length ? "Prato sem insumos" : cost == null
+        ? "Custo indisponível · há insumo removido" : `${recipe.items.length} insumo(s) · ${format(cost)} por prato`;
+      const entry = row(recipe.name,detail);
+      const actions = element("div","","recipe-actions");
+      actions.append(button("Abrir",() => editRecipe(recipe)),
+        button("Duplicar",() => duplicateRecipe(recipe)));
+      entry.append(actions);
+      list.append(entry);
+    }
+    if (current === "supplies") for (const [id,supply] of supplies.entries()) {
+      const prepared = supply.yield
+        ? ` · Rende ${describe(supply.yield.after,supply.yield.afterUnit)} a cada ${describe(supply.yield.before,supply.yield.beforeUnit)}` : "";
+      list.append(row(supply.name,`${describe(supply.amount,supply.unit)} · ${format(supply.cost)}${prepared}`,"Editar",() => editSupply(id)));
+    }
+    if (current === "prices") for (const recipe of recipes.filter(item => item.items.length && costOf(item) != null)) {
+      const salePrice = recipe.price == null ? "" : ` · Venda direta: ${format(recipe.price)}`;
+      const deliveryPrice = recipe.ifoodPrice == null ? "" : ` · iFood: ${format(recipe.ifoodPrice)}`;
+      const priced = recipe.price != null || recipe.ifoodPrice != null;
+      const entry = row(recipe.name,`Custo por prato: ${format(costOf(recipe))}${salePrice}${deliveryPrice}`);
+      const actions = element("div","","actions");
+      actions.append(button(priced ? "Editar" : "Definir preços",() => priceRecipe(recipe)));
+      if (priced) actions.append(button("Excluir",() => removePrices(recipe)));
+      entry.append(actions);
+      list.append(entry);
+    }
+    if (current === "drinks") {
+      for (const drink of drinks) {
+        const entry = row(drink.name,`Custo: ${format(drink.cost)} · Venda: ${format(drink.price)}`);
+        const actions = element("div","","actions");
+        actions.append(button("Editar",() => editDrink(drink)),button("Excluir",() => confirmRemoval(drink.name,() => {
+          drinks.splice(drinks.indexOf(drink),1);
+        })));
+        entry.append(actions);
+        list.append(entry);
+      }
+      if (!drinks.length) list.append(row("Nenhuma bebida cadastrada","Clique em Nova bebida para começar."));
+    }
+    if (current === "sales") {
+      const period = salesPeriod.value;
+      dateRange.hidden = period !== "custom";
+      if (period === "custom" && (!salesFrom.value || !salesTo.value || salesFrom.value > salesTo.value)) {
+        list.append(row("Escolha o período","Informe as duas datas. A data final deve ser igual ou posterior à inicial."));
+        return;
+      }
+      const visibleSales = salesInPeriod(sales,period,salesFrom.value,salesTo.value,salesOrder.value,todayInSaoPaulo());
+      if (!sales.length) list.append(row("Nenhuma venda registrada","Clique em Registrar venda para adicionar a primeira."));
+      else if (!visibleSales.length) list.append(row("Nenhuma venda nesse período","Escolha outro período para consultar o histórico."));
+      else {
+        const total = {quantity:0,drinks:0,revenue:0,fee:0,supplies:0,profit:0};
+        for (const sale of visibleSales) {
+          total.quantity += sale.quantity;
+          total.drinks += drinkCount(sale);
+          for (const key of Object.keys(sale.totals)) {
+            total[key] = total[key] == null || sale.totals[key] == null ? null : total[key] + sale.totals[key];
+          }
+        }
+        const sold = saleCounts(total.quantity,total.drinks);
+        list.append(salesCard("Resumo de vendas",sold,total));
+        const testSales = visibleSales.filter(sale => !sale.historical);
+        if (testSales.length && testSales.length !== visibleSales.length) {
+          const testTotals = {revenue:0,fee:0,supplies:0,profit:0};
+          const quantity = testSales.reduce((count,sale) => {
+            for (const key of Object.keys(testTotals)) testTotals[key] += sale.totals[key];
+            return count + sale.quantity;
+          },0);
+          list.append(salesCard("Vendas registradas na prévia",
+            saleCounts(quantity,testSales.reduce((count,sale) => count + drinkCount(sale),0)),testTotals));
+        }
+      }
+      for (const sale of visibleSales) {
+        const quantity = saleCounts(sale.quantity,drinkCount(sale));
+        const detail = [quantity,sale.historical ? "Canal não registrado" : sale.channel,sale.date?.split("-").reverse().join("/"),sale.customer,sale.estimated ? "Custo estimado" : ""].filter(Boolean).join(" · ");
+        const title = sale.name || "Venda de bebidas";
+        const card = salesCard(title,detail,sale.totals,sale.historical ? null : () => newSale(sale),() => confirmRemoval(title,() => {
+          sales.splice(sales.indexOf(sale),1);
+        }));
+        if (sale.drinks?.length) card.append(element("small",sale.drinks.map(item => `${item.quantity} × ${item.name}`).join(" · ")));
+        list.append(card);
+      }
+    }
+    if (!list.childElementCount) list.append(row("Nenhum prato com custo calculado","Adicione insumos em Pratos para começar."));
+  }
+  function show(title, markup) {
+    document.querySelector("#editor-title").textContent = title;
+    body.innerHTML = markup;
+    body.append(button("Fechar",() => editor.close(),"close"));
+    if (!editor.open) editor.showModal();
+    [...body.querySelectorAll("input,select,button")]
+      .find(control => !control.closest("[hidden]"))?.focus();
+    return body.querySelector("form");
+  }
+  const unitOptions = Object.keys(units).map(unit => new Option(unit === "un" ? "Unidade" : unit,unit).outerHTML).join("");
+  const numeric = (name, label, min = 0, step = "0.01") => `<label>${label}<input name="${name}" type="number" min="${min}" step="${step}" required></label>`;
+  const measurement = (name,label) => `<div class="pair">${numeric(name,label,0.001,"any")}<label>Unidade<select name="${name}Unit">${unitOptions}</select></label></div>`;
+  const submit = label => `<div class="actions"><button class="primary">${label}</button></div><output aria-live="polite"></output>`;
+  function onSubmit(form, act) {
+    form.addEventListener("submit", event => {
+      event.preventDefault();
+      act(form.elements, form.querySelector("output"));
+    });
+  }
+  function openLabels() {
+    const products = [
+      ...supplies.filter(Boolean).map(item => ({name:item.name,type:"Insumo"})),
+      ...recipes.map(item => ({name:item.name,type:"Prato"})),
+    ].sort((a,b) => a.name.localeCompare(b.name,"pt-BR"));
+    if (!products.length) {
+      list.append(row("Nenhum produto disponível","Cadastre um insumo ou um prato para gerar etiquetas."));
+      return;
+    }
+    list.innerHTML = `<div class="label-layout"><form class="label-controls">
+      <h2>Dados da etiqueta</h2>
+      <label>Produto<select name="product" required></select></label>
+      <label>Tipo<select name="kind"><option value="fracionado">Insumo fracionado</option>
+      <option value="preparado">Alimento preparado</option></select></label>
+      <label id="label-storage">Conservação<select name="storage">
+      <option value="">Selecione</option><option value="refrigerado">Refrigerado a até 4 °C</option>
+      <option value="refrigerado_acima_4">Refrigerado acima de 4 °C e abaixo de 5 °C</option>
+      <option value="congelado">Congelado a −18 °C ou menos</option>
+      <option value="quente">Conservado a quente acima de 60 °C</option></select></label>
+      <div class="pair"><label><span id="label-date"></span><input name="made" type="date" required></label>
+      <label>Validade<input name="expires" type="date" required></label></div>
+      <p id="label-guidance"></p>
+      <div class="pair"><label>Cópias<input name="copies" type="number" min="1" max="240" value="1" required></label>
+      <label>Lote (opcional)<input name="lot" maxlength="32"></label></div>
+      ${submit("Visualizar folha A4")}</form>
+      <section class="label-preview" aria-label="Prévia da etiqueta">
+        <h2>Prévia da etiqueta</h2>
+        <div class="label-paper"><h3 data-preview="product"></h3><dl>
+          <div><dt data-preview="kind"></dt><dd data-preview="made"></dd></div>
+          <div><dt data-preview="validity"></dt><dd data-preview="expires"></dd></div>
+        </dl><p data-preview="storage" hidden></p><p data-preview="lot" hidden></p></div>
+        <small data-preview="sheets"></small>
+      </section></div>`;
+    const form = list.querySelector("form");
+    const fields = form.elements;
+    products.forEach((item,index) => fields.product.add(new Option(`${item.name} (${item.type})`,index)));
+    fields.made.value = todayInSaoPaulo();
+    fields.expires.min = fields.made.value;
+    fields.made.addEventListener("change", () => { fields.expires.min = fields.made.value; });
+    const updateKind = () => {
+      const prepared = fields.kind.value === "preparado";
+      form.querySelector("#label-date").textContent = prepared ? "Data de preparo" : "Data de fracionamento";
+      form.querySelector("#label-storage").hidden = !prepared;
+      fields.storage.disabled = !prepared;
+      fields.storage.required = prepared;
+      form.querySelector("#label-guidance").textContent = prepared
+        ? "Informe a validade definida no procedimento da cozinha para essa conservação."
+        : "Informe a validade após abertura, conforme a orientação do fornecedor e o procedimento da cozinha.";
+    };
+    const defaultKind = () => {
+      fields.kind.value = products[Number(fields.product.value)].type === "Prato" ? "preparado" : "fracionado";
+      updateKind();
+    };
+    const preview = key => list.querySelector(`[data-preview="${key}"]`);
+    const dateLabel = value => value ? value.split("-").reverse().join("/") : "Pendente";
+    const updatePreview = () => {
+      const prepared = fields.kind.value === "preparado";
+      preview("product").textContent = products[Number(fields.product.value)].name;
+      preview("kind").textContent = prepared ? "Preparo" : "Fracionamento";
+      preview("validity").textContent = prepared ? "Validade" : "Validade após abertura";
+      preview("made").textContent = dateLabel(fields.made.value);
+      preview("expires").textContent = dateLabel(fields.expires.value);
+      preview("storage").hidden = !prepared || !fields.storage.value;
+      preview("storage").textContent = fields.storage.selectedOptions[0]?.textContent ?? "";
+      const lot = fields.lot.value.trim();
+      preview("lot").hidden = !lot;
+      preview("lot").textContent = lot ? `Lote ${lot}` : "";
+      const copies = fields.copies.valueAsNumber;
+      const sheets = Math.ceil(copies / 24);
+      preview("sheets").textContent = fields.copies.validity.valid
+        ? `${copies} ${copies === 1 ? "etiqueta" : "etiquetas"} em ${sheets} ${sheets === 1 ? "folha" : "folhas"} A4` : "";
+    };
+    fields.product.addEventListener("change", () => { defaultKind(); updatePreview(); });
+    fields.kind.addEventListener("change", () => { updateKind(); updatePreview(); });
+    form.addEventListener("input", updatePreview);
+    defaultKind();
+    updatePreview();
+    onSubmit(form, async (values,result) => {
+      try {
+        const response = await fetch("/etiquetas", {
+          method:"POST", headers:{"Content-Type":"application/json"},
+          body:JSON.stringify({name:products[Number(values.product.value)].name,
+            made:values.made.value, expires:values.expires.value,
+            copies:values.copies.valueAsNumber, lot:values.lot.value.trim(),
+            kind:values.kind.value, storage:values.storage.disabled ? "" : values.storage.value}),
+        });
+        if (!response.ok) {
+          const error = await response.json();
+          result.textContent = error.message;
+          return;
+        }
+        const url = URL.createObjectURL(await response.blob());
+        show("Folha para impressão", '<iframe class="label-sheet-frame" title="Folha de etiquetas para impressão"></iframe><p><a class="muted" download="etiquetas-kombito.html">Baixar folha HTML</a></p>');
+        body.querySelector("iframe").src = url;
+        const link = body.querySelector("a");
+        link.href = url;
+        editor.addEventListener("close", () => URL.revokeObjectURL(url), {once:true});
+        result.textContent = "";
+      } catch {
+        result.textContent = "Confira o produto, as datas e a quantidade.";
+      }
+    });
+  }
+  function editSupply(id) {
+    const old = supplies[id];
+    const form = show(old ? "Editar insumo" : "Novo insumo",`<form><label>Nome<input name="title" required></label><div class="pair">${numeric("amount","Quanto veio na embalagem?",0.001,"any")}<label>Unidade<select name="unit">${unitOptions}</select></label></div>${numeric("cost","Quanto você pagou (R$)?")}${submit("Salvar insumo")}</form>`);
+    if (old) for (const field of ["amount","unit","cost"]) form.elements[field].value = old[field];
+    if (old) form.elements.title.value = old.name;
+    if (old) {
+      const tools = element("div","","actions");
+      tools.append(button("Rendimento no preparo",() => editSupplyYield(id)));
+      if (!recipes.some(recipe => recipe.items.some(item => item.supply === id))) {
+        tools.append(button("Excluir insumo",() => confirmRemoval(old.name,() => {
+          supplies.splice(id,1);
+          for (const recipe of recipes) for (const item of recipe.items) if (item.supply > id) item.supply--;
+        })));
+      }
+      body.append(tools);
+    }
+    onSubmit(form,(fields,result) => {
+      const name = fields.title.value.trim();
+      if (!name) { result.textContent = "Digite o nome do insumo."; return; }
+      if (old && old.unit !== fields.unit.value && recipes.some(recipe => recipe.items.some(item => item.supply === id))) {
+        result.textContent = "Este insumo já está em um prato. Cadastre outro insumo para mudar a unidade de compra.";
+        return;
+      }
+      const supply = {...old,name,amount:fields.amount.valueAsNumber,unit:fields.unit.value,cost:fields.cost.valueAsNumber};
+      if (supply.yield && units[supply.yield.beforeUnit][0] !== units[supply.unit][0]) {
+        result.textContent = "A unidade de compra precisa combinar com a medida antes do preparo.";
+        return;
+      }
+      if (old) supplies[id] = supply;
+      else supplies.push(supply);
+      editor.close();
+      render("Insumo salvo.");
+    });
+  }
+  function confirmRemoval(name,remove) {
+    const form = show("Confirmar exclusão",`<form><p>Excluir este item da prévia?</p>${submit("Excluir")}</form>`);
+    form.prepend(element("strong",name));
+    onSubmit(form,() => { remove(); editor.close(); render("Item excluído."); });
+  }
+  function editSupplyYield(id) {
+    const supply = supplies[id];
+    const form = show(`Rendimento de ${supply.name}`,`<form><p>Exemplos: 500 g de arroz cru rendem 1.500 g cozidos. 1 kg de carne rende 9 bifes (9 unidades).</p>${measurement("before","Quanto você usou do insumo?")}${measurement("after","Quanto rendeu depois de preparar ou porcionar?")}${submit("Salvar rendimento")}</form>`);
+    const fields = form.elements;
+    fields.beforeUnit.value = supply.yield?.beforeUnit ?? supply.unit;
+    fields.afterUnit.value = supply.yield?.afterUnit ?? supply.unit;
+    if (supply.yield) {
+      fields.before.value = supply.yield.before;
+      fields.after.value = supply.yield.after;
+      body.append(button("Remover rendimento",() => confirmRemoval(`Rendimento de ${supply.name}`,() => {
+        rememberYield(id);
+        delete supply.yield;
+      })));
+    }
+    onSubmit(form,(values,result) => {
+      const beforeUnit = values.beforeUnit.value;
+      const afterUnit = values.afterUnit.value;
+      if (units[beforeUnit][0] !== units[supply.unit][0]) {
+        result.textContent = "Escolha uma medida antes do preparo compatível com a unidade de compra.";
+        return;
+      }
+      rememberYield(id);
+      supply.yield = {before:values.before.valueAsNumber,beforeUnit,after:values.after.valueAsNumber,afterUnit};
+      editor.close();
+      render("Rendimento salvo.");
+    });
+  }
+  function rememberYield(id) {
+    const supply = supplies[id];
+    for (const recipe of recipes) for (const item of recipe.items) {
+      if (item.supply === id && item.prepared) {
+        item.bought = yieldPurchase(item.amount,item.unit,supply.unit,supply.yield) ?? item.bought;
+      }
+    }
+  }
+  function newRecipe() {
+    recipeNameForm("Novo prato", "Criar prato", "", name => {
+      const recipe = {name,items:[]};
+      recipes.push(recipe);
+      render();
+      editRecipe(recipe);
+    });
+  }
+  function recipeNameForm(title, action, initial, save) {
+    const form = show(title,`<form><label>Nome do prato<input name="title" maxlength="120" required></label>${submit(action)}</form>`);
+    form.elements.title.value = initial;
+    form.elements.title.select();
+    onSubmit(form,(fields,result) => {
+      const name = fields.title.value.trim();
+      if (!name) { result.textContent = "Digite um nome para o prato."; return; }
+      save(name);
+    });
+  }
+  function recipeCopy(recipe, name) {
+    return {name,items:structuredClone(recipe.items)};
+  }
+  function duplicateRecipe(recipe) {
+    recipeNameForm("Duplicar prato","Criar cópia",`${recipe.name.slice(0,110)} (cópia)`,name => {
+      const copy = recipeCopy(recipe,name);
+      recipes.push(copy);
+      render();
+      editRecipe(copy);
+    });
+  }
+  function editRecipe(recipe, editing = null) {
+    const form = show(recipe.name,`<div id="ingredients"></div><form${editing ? "" : " hidden"}><label>Insumo<select name="supply"></select></label><div class="pair">${numeric("amount","Quanto vai em um prato?",0.001,"any")}<label>Unidade<select name="unit">${unitOptions}</select></label></div><details id="prepared"><summary>Opções de preparo</summary><label><input name="prepared" type="checkbox" style="display:inline;width:auto;min-height:0"> Usar a medida do insumo pronto</label></details><div id="equivalent" hidden>${numeric("equivalent","Equivalência na unidade de compra",0.000001,"any")}</div>${submit(editing ? "Salvar ingrediente" : "Adicionar ao prato")}</form>`);
+    const ingredients = body.querySelector("#ingredients");
+    for (const item of recipe.items) {
+      const name = item.missing ?? supplies[item.supply].name;
+      const detail = item.missing ? "Custo indisponível" : `${describe(item.amount,item.unit)} · ${format(itemCost(item))}`;
+      const entry = row(name,detail);
+      const actions = element("div","","recipe-actions");
+      actions.append(button("Editar",() => editRecipe(recipe,item)), button("Remover",() => {
+        recipe.items.splice(recipe.items.indexOf(item),1);
+        render();
+        editRecipe(recipe);
+      }));
+      entry.append(actions);
+      ingredients.append(entry);
+    }
+    const cost = costOf(recipe);
+    if (recipe.items.length) ingredients.append(element("p",cost == null ? "Custo do prato indisponível." : `Custo por prato: ${format(cost)}`));
+    body.append(button("Renomear prato",() => recipeNameForm(
+      "Renomear prato","Salvar nome",recipe.name,name => {
+        recipe.name = name;
+        render();
+        editRecipe(recipe);
+      },
+    )));
+    body.append(button("Excluir prato",() => confirmRemoval(recipe.name,() => {
+      recipes.splice(recipes.indexOf(recipe),1);
+    })));
+    if (!supplies.length) {
+      form.replaceWith(element("p","Cadastre um insumo para adicionar ao prato."));
+      return;
+    }
+    const fields = form.elements;
+    for (const [id,supply] of supplies.entries()) fields.supply.add(new Option(supply.name,id));
+    if (!editing) {
+      const add = button("Adicionar ingrediente",() => {
+        form.hidden = false;
+        add.hidden = true;
+        fields.supply.focus();
+      },"primary");
+      form.before(add);
+    }
+    const update = () => {
+      const supply = supplies[fields.supply.value];
+      const buy = supply.unit;
+      body.querySelector("#prepared").hidden = !supply.yield;
+      fields.prepared.disabled = !supply.yield;
+      const different = !fields.prepared.checked && units[buy][0] !== units[fields.unit.value][0];
+      const section = body.querySelector("#equivalent");
+      section.hidden = !different;
+      fields.equivalent.required = different;
+      fields.equivalent.disabled = !different;
+      section.querySelector("label").firstChild.textContent = `Quanto vale ${fields.unit.value === "un" ? "1 unidade" : "1 " + fields.unit.value} em ${buy}?`;
+    };
+    const selectSupply = () => {
+      const supply = supplies[fields.supply.value];
+      body.querySelector("#prepared").open = false;
+      fields.prepared.checked = Boolean(supply.yield);
+      fields.unit.value = supply.yield?.afterUnit ?? supply.unit;
+      fields.equivalent.value = "";
+      update();
+    };
+    fields.supply.addEventListener("change",selectSupply);
+    fields.prepared.addEventListener("change",() => {
+      const supply = supplies[fields.supply.value];
+      fields.unit.value = fields.prepared.checked ? supply.yield.afterUnit : supply.unit;
+      update();
+    });
+    fields.unit.addEventListener("change",() => { fields.equivalent.value = ""; update(); });
+    selectSupply();
+    if (editing && !editing.missing) {
+      fields.supply.value = editing.supply;
+      selectSupply();
+      const supply = supplies[editing.supply];
+      const usePrepared = editing.prepared && Boolean(supply.yield);
+      fields.prepared.checked = usePrepared;
+      body.querySelector("#prepared").open = Boolean(usePrepared);
+      fields.unit.value = editing.prepared && !usePrepared ? supply.unit : editing.unit;
+      fields.amount.value = editing.prepared && !usePrepared ? editing.bought : editing.amount;
+      fields.equivalent.value = editing.equivalent || "";
+      update();
+    }
+    if (editing) fields.supply.focus();
+    onSubmit(form,(values,result) => {
+      const supply = Number(values.supply.value);
+      const amount = values.amount.valueAsNumber;
+      const unit = values.unit.value;
+      const prepared = values.prepared.checked;
+      const bought = prepared ? yieldPurchase(amount,unit,supplies[supply].unit,supplies[supply].yield) : null;
+      if (prepared && bought == null) {
+        result.textContent = "Escolha uma unidade compatível com a medida do insumo pronto.";
+        return;
+      }
+      const ingredient = {supply,amount,unit,prepared,bought,equivalent:values.equivalent.valueAsNumber || 0};
+      if (editing) recipe.items.splice(recipe.items.indexOf(editing),1,ingredient);
+      else recipe.items.push(ingredient);
+      render(editing ? "Ingrediente atualizado." : "Insumo adicionado.");
+      editRecipe(recipe);
+    });
+  }
+  function priceRecipe(recipe) {
+    const cost = costOf(recipe);
+    const form = show(recipe.name,`<p>Custo dos insumos por prato: <strong>${format(cost)}</strong></p><form>${numeric("target","Qual lucro você quer ter por prato (R$)?")}<dl class="amounts"><div><dt>Venda direta · custo + lucro</dt><dd id="direct-price">—</dd></div><div><dt>Preço no iFood · inclui taxa de 16,69%</dt><dd id="ifood-price">—</dd><small id="ifood-fee"></small></div></dl><details><summary>Ajustar os preços de venda</summary>${numeric("direct","Preço na venda direta (R$)")}${numeric("delivery","Preço no iFood (R$)")}</details>${submit("Salvar preços")}</form>`);
+    const fields = form.elements;
+    for (const name of ["target","direct","delivery"]) fields[name].required = false;
+    if (recipe.target != null) fields.target.value = recipe.target;
+    const previous = recipe.target == null ? {} : pricesForProfit(cost,recipe.target);
+    if (recipe.price != null && (recipe.customDirect ?? recipe.price !== previous.direct)) fields.direct.value = recipe.price;
+    if (recipe.ifoodPrice != null && (recipe.customIfood ?? recipe.ifoodPrice !== previous.ifood)) fields.delivery.value = recipe.ifoodPrice;
+    const currentPrices = () => {
+      const target = fields.target.valueAsNumber;
+      const suggested = Number.isFinite(target) && target >= 0 ? pricesForProfit(cost,target) : {};
+      return {
+        direct:fields.direct.value === "" ? suggested.direct : fields.direct.valueAsNumber,
+        ifood:fields.delivery.value === "" ? suggested.ifood : fields.delivery.valueAsNumber,
+      };
+    };
+    const update = () => {
+      const prices = currentPrices();
+      form.querySelector("#direct-price").textContent = Number.isFinite(prices.direct) ? format(prices.direct) : "—";
+      form.querySelector("#ifood-price").textContent = Number.isFinite(prices.ifood) ? format(prices.ifood) : "—";
+      form.querySelector("#ifood-fee").textContent = Number.isFinite(prices.ifood)
+        ? `${format(saleTotals(1,prices.ifood,0,true).fee / 100)} ficam com o iFood` : "";
+    };
+    form.addEventListener("input",update);
+    update();
+    onSubmit(form,(values,result) => {
+      const prices = currentPrices();
+      if (!Number.isFinite(prices.direct) && !Number.isFinite(prices.ifood)) {
+        result.textContent = "Informe o lucro desejado ou digite um preço em Ajustar os preços de venda.";
+        return;
+      }
+      recipe.target = values.target.value === "" ? undefined : values.target.valueAsNumber;
+      recipe.price = prices.direct;
+      recipe.ifoodPrice = prices.ifood;
+      recipe.customDirect = values.direct.value !== "";
+      recipe.customIfood = values.delivery.value !== "";
+      editor.close();
+      render("Preços salvos.");
+    });
+  }
+  function removePrices(recipe) {
+    confirmRemoval(`Preços de ${recipe.name}`,() => {
+      for (const field of ["target","price","ifoodPrice","customDirect","customIfood"]) delete recipe[field];
+    });
+  }
+  function editDrink(drink) {
+    const form = show(drink ? "Editar bebida" : "Nova bebida",`<form><label>Nome da bebida<input name="title" placeholder="Ex. Refrigerante lata 350 ml" required></label>${numeric("cost","Quanto custa cada unidade (R$)?")}${numeric("price","Por quanto você vende cada unidade (R$)?")}${submit("Salvar bebida")}</form>`);
+    const fields = form.elements;
+    if (drink) {
+      fields.title.value = drink.name;
+      fields.cost.value = drink.cost;
+      fields.price.value = drink.price;
+    }
+    onSubmit(form,(values,result) => {
+      const name = values.title.value.trim();
+      if (!name) { result.textContent = "Digite o nome da bebida."; return; }
+      const updated = {name,cost:values.cost.valueAsNumber,price:values.price.valueAsNumber};
+      if (drink) Object.assign(drink,updated);
+      else drinks.push(updated);
+      editor.close();
+      render("Bebida salva.");
+    });
+  }
+  function drinkCount(sale) {
+    return (sale.drinks ?? []).reduce((count,item) => count + item.quantity,0);
+  }
+  function saleCounts(meals,beverages) {
+    return [
+      meals ? `${meals} ${meals === 1 ? "prato" : "pratos"}` : "",
+      beverages ? `${beverages} ${beverages === 1 ? "bebida" : "bebidas"}` : "",
+    ].filter(Boolean).join(" · ");
+  }
+  function saleDrinkRows(form,previous) {
+    const container = form.querySelector("#sale-drinks");
+    const readLines = new Map();
+    const add = (original) => {
+      const line = element("div","","sale");
+      line.innerHTML = `<label>Bebida<select required></select></label><div class="pair">${numeric("drinkQuantity","Quantidade",1,"1")}${numeric("drinkPrice","Preço por unidade (R$)")}</div>`;
+      const select = line.querySelector("select");
+      const quantity = line.querySelector('[name="drinkQuantity"]');
+      const price = line.querySelector('[name="drinkPrice"]');
+      if (original) select.add(new Option(original.name,"original"));
+      for (const [index,drink] of drinks.entries()) select.add(new Option(drink.name,index));
+      const selected = () => select.value === "original" ? original : drinks[select.value];
+      select.addEventListener("change",() => { price.value = selected().price; });
+      quantity.value = original?.quantity ?? 1;
+      price.value = selected().price;
+      line.append(button("Remover bebida",() => { readLines.delete(line); line.remove(); }));
+      container.append(line);
+      readLines.set(line,() => ({name:selected().name,cost:selected().cost,quantity:quantity.valueAsNumber,price:price.valueAsNumber}));
+    };
+    for (const drink of previous?.drinks ?? []) add(drink);
+    if (drinks.length) container.after(button("Adicionar bebida",() => add()));
+    return () => [...readLines.values()].map(read => read());
+  }
+  function selectRecipe(form) {
+    form.elements.recipe.add(new Option("Sem prato",""));
+    for (const [id,recipe] of recipes.entries()) if (recipe.items.length && costOf(recipe) != null) form.elements.recipe.add(new Option(recipe.name,id));
+  }
+  const recipeField = '<label>Prato<select name="recipe"></select></label>';
+  function fillSalePrice(form) {
+    const update = () => {
+      const recipe = recipes[form.elements.recipe.value];
+      const price = form.elements.channel.value === "ifood" ? recipe?.ifoodPrice : recipe?.price;
+      form.elements.price.value = price ?? "";
+    };
+    form.elements.recipe.addEventListener("change",update);
+    form.elements.channel.addEventListener("change",update);
+    update();
+  }
+  function newSale(previous) {
+    const form = show(previous ? "Editar venda" : "Registrar venda",`<form>${recipeField}<div id="meal-fields" class="pair">${numeric("quantity","Quantos pratos?",1,"1")}${numeric("price","Preço por prato (R$)")}</div><div id="sale-drinks"></div><label>Data da venda<input type="date" name="date" required></label><label>Cliente (opcional)<input name="customer"></label><label>Onde vendeu?<select name="channel"><option value="direct">Venda direta</option><option value="ifood">iFood (16,69%)</option></select></label>${submit("Salvar venda")}</form>`);
+    const fields = form.elements;
+    fields.date.value = todayInSaoPaulo();
+    if (previous) {
+      fields.date.value = previous.date ?? fields.date.value;
+      fields.customer.value = previous.customer ?? "";
+      fields.channel.value = previous.channel === "iFood" ? "ifood" : "direct";
+    }
+    if (previous?.quantity) {
+      fields.recipe.add(new Option(previous.name,"original"));
+      fields.recipe.disabled = true;
+      fields.quantity.value = previous.quantity;
+      fields.price.value = previous.mealPrice ?? previous.totals.revenue / previous.quantity / 100;
+    } else {
+      selectRecipe(form);
+      if (!previous && fields.recipe.options.length > 1) fields.recipe.selectedIndex = 1;
+      fillSalePrice(form);
+    }
+    const toggleMeal = () => {
+      const absent = fields.recipe.value === "";
+      form.querySelector("#meal-fields").hidden = absent;
+      fields.price.disabled = fields.quantity.disabled = absent;
+    };
+    fields.recipe.addEventListener("change",toggleMeal);
+    toggleMeal();
+    const readDrinks = saleDrinkRows(form,previous);
+    onSubmit(form,(fields,result) => {
+      const soldDrinks = readDrinks();
+      const hasMeal = fields.recipe.value !== "";
+      if (!hasMeal && !soldDrinks.length) { result.textContent = "Escolha um prato ou adicione uma bebida."; return; }
+      const recipe = recipes[fields.recipe.value];
+      const price = hasMeal ? fields.price.valueAsNumber : 0;
+      const quantity = hasMeal ? fields.quantity.valueAsNumber : 0;
+      const cost = !hasMeal ? 0 : fields.recipe.value === "original"
+        ? (previous.unitCost ?? previous.totals.supplies / previous.quantity / 100) : costOf(recipe);
+      const isIfood = fields.channel.value === "ifood";
+      const channel = isIfood ? "iFood" : "Venda direta";
+      const totals = saleTotals(quantity,price,cost,isIfood,soldDrinks);
+      const sale = {name:hasMeal ? (recipe?.name ?? previous.name) : "",quantity,channel,date:fields.date.value,
+        customer:fields.customer.value.trim(),unitCost:cost,mealPrice:price,drinks:soldDrinks,totals};
+      if (previous) sales[sales.indexOf(previous)] = sale;
+      else sales.unshift(sale);
+      editor.close();
+      render(previous ? "Venda atualizada." : "Venda registrada.");
+    });
+  }
+  for (const item of menu) item.addEventListener("click",() => { current = item.dataset.page; render(); main.focus(); });
+  for (const filter of [salesPeriod,salesOrder,salesFrom,salesTo]) filter.addEventListener("change",() => render());
+  render();
+</script>
+</html>

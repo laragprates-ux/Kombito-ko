@@ -1,0 +1,17 @@
+services:
+  - type: web
+    name: kombito-piloto
+    runtime: python
+    plan: free
+    branch: piloto-web
+    rootDir: web
+    buildCommand: pip install -r requirements.txt
+    startCommand: python server.py
+    healthCheckPath: /health
+    envVars:
+      - key: TURSO_DATABASE_URL
+        sync: false
+      - key: TURSO_AUTH_TOKEN
+        sync: false
+      - key: KOMBITO_PASSWORD
+        sync: false
