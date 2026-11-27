@@ -18,6 +18,18 @@ ROOT = Path(__file__).resolve().parent
 COLLECTIONS = ("supplies", "recipes", "sales", "drinks")
 
 
+def valid_ruth_password(password):
+    return len(password) == 8 and password.isascii() and password.isalnum()
+
+
+def valid_credentials(credentials):
+    admin = ("kombito:" + os.environ["KOMBITO_PASSWORD"]).encode()
+    if compare_digest(credentials, admin):
+        return True
+    password = os.getenv("KOMBITO_RUTH_PASSWORD", "")
+    return valid_ruth_password(password) and compare_digest(credentials, ("ruth:" + password).encode())
+
+
 @contextmanager
 def database():
     with libsql_client.create_client_sync(
@@ -64,11 +76,10 @@ class Handler(BaseHTTPRequestHandler):
         self.reply(json.dumps(value), status, "application/json")
 
     def authorized(self):
-        expected = ("kombito:" + os.environ["KOMBITO_PASSWORD"]).encode()
         header = self.headers.get("Authorization", "")
         if header.startswith("Basic "):
             try:
-                if compare_digest(b64decode(header[6:], validate=True), expected):
+                if valid_credentials(b64decode(header[6:], validate=True)):
                     return True
             except ValueError:
                 pass
@@ -167,6 +178,9 @@ if __name__ == "__main__":
         raise SystemExit("Configure a URL HTTPS do aplicativo.")
     if len(os.environ["KOMBITO_PASSWORD"]) < 24:
         raise SystemExit("Configure uma senha com pelo menos 24 caracteres.")
+    ruth_password = os.getenv("KOMBITO_RUTH_PASSWORD", "")
+    if ruth_password and not valid_ruth_password(ruth_password):
+        logging.warning("Acesso da Ruth desativado: a senha deve ter 8 letras ou números.")
     initialize()
     with ThreadingHTTPServer(("0.0.0.0", int(os.getenv("PORT", "10000"))), Handler) as server:
         server.serve_forever()
