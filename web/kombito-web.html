@@ -58,6 +58,12 @@
   .label-controls [hidden] { display:none; }
   .label-settings { border:1px solid var(--line); border-radius:8px; padding:10px 12px; }
   .label-settings summary { font-size:.88rem; font-weight:650; }
+  .picker { position:relative; display:block; }
+  .picker-list { display:block; margin-top:4px; max-height:190px; overflow:auto; border:1px solid var(--line); border-radius:8px; background:#111; }
+  .picker-list[hidden] { display:none; }
+  .picker-option { display:block; padding:9px 11px; cursor:pointer; font-weight:500; }
+  .picker-option:hover, .picker-option[aria-selected="true"] { background:#392a14; color:var(--accent); }
+  .picker-empty { display:block; padding:9px 11px; }
   #label-guidance { margin:6px 0; color:var(--muted); font-size:.8rem; line-height:1.45; }
   .label-preview { background:#211e18; }
   .label-paper { margin:22px 0 15px; padding:18px; border-radius:10px; background:#fffdf6; color:#292215; box-shadow:0 6px 18px #0004; overflow-wrap:anywhere; }
@@ -82,6 +88,7 @@
     <button data-page="drinks">Bebidas</button>
     <button data-page="sales">Vendas</button>
     <button data-page="labels">Etiquetas</button>
+    <button data-page="settings">Configurações</button>
   </nav>
 </aside>
 <main id="content" tabindex="-1">
@@ -119,7 +126,8 @@
     { g:["massa",1], kg:["massa",1000], ml:["volume",1], L:["volume",1000], un:["contagem",1] },imported?.units);
   const money = new Intl.NumberFormat("pt-BR",{style:"currency",currency:"BRL"});
   const format = amount => money.format(amount);
-  const IFOOD_FEE = 1669;
+  const DEFAULT_ONLINE_FEE = 1669;
+  let onlineFee = imported?.onlineFee ?? DEFAULT_ONLINE_FEE;
   const FEE_SCALE = 10000;
   const describe = (amount, unit) => `${amount.toLocaleString("pt-BR")} ${unit === "un" ? "un." : unit}`;
   function purchaseAmount(quantity, useUnit, buyUnit, equivalent) {
@@ -127,15 +135,16 @@
     const [buyGroup, buyScale] = units[buyUnit];
     return useGroup === buyGroup ? quantity * useScale / buyScale : quantity * equivalent;
   }
-  function saleTotals(quantity, price, cost, isIfood, drinks = []) {
+  const feeLabel = fee => (fee / 100).toLocaleString("pt-BR",{maximumFractionDigits:2}) + "%";
+  function saleTotals(quantity, price, cost, isIfood, drinks = [], rate = onlineFee) {
     const revenue = drinks.reduce((sum,item) => sum + Math.round(item.price * 100) * item.quantity,Math.round(price * 100) * quantity);
-    const fee = isIfood ? Math.round(revenue * IFOOD_FEE / FEE_SCALE) : 0;
+    const fee = isIfood ? Math.round(revenue * rate / FEE_SCALE) : 0;
     const supplies = Math.round(drinks.reduce((sum,item) => sum + item.cost * item.quantity,cost * quantity) * 100);
     return {revenue,fee,supplies,profit:revenue-fee-supplies};
   }
   function pricesForProfit(cost, target) {
     const direct = Math.ceil((cost + target) * 100 - 1e-9);
-    const ifood = Math.ceil(direct * FEE_SCALE / (FEE_SCALE - IFOOD_FEE));
+    const ifood = Math.ceil(direct * FEE_SCALE / (FEE_SCALE - onlineFee));
     return {direct:direct / 100,ifood:ifood / 100};
   }
   const supplies = imported?.supplies ?? [
@@ -155,7 +164,7 @@
   let revision = imported?.revision;
   let saving = false;
   let conflict = false;
-  const serializeState = () => JSON.stringify({supplies,recipes,sales,drinks});
+  const serializeState = () => JSON.stringify({supplies,recipes,sales,drinks,onlineFee});
   let savedState = serializeState();
   saveStatus.textContent = "Piloto · conectado ao Turso";
   async function persistState() {
@@ -251,6 +260,7 @@
     return recipe.items.reduce((sum,item) => sum + itemCost(item),0);
   }
   const pages = {
+    settings:{title:"Configurações",action:"",open:null},
     recipes:{title:"Pratos", action:"Novo prato", open:newRecipe},
     supplies:{title:"Insumos", action:"Novo insumo", open:() => editSupply()},
     prices:{title:"Preços", action:"", open:null},
@@ -314,6 +324,19 @@
     list.classList.toggle("label-workspace",current === "labels");
     if (current === "labels") {
       openLabels();
+      return;
+    }
+    if (current === "settings") {
+      list.innerHTML = `<form class="row"><div>
+        <label>Taxa de venda online (%)<input name="fee" type="number" min="0" max="99.99" step="0.01" required></label>
+        <small>Usada em novas vendas pelo iFood e nas sugestões de preço desse canal.</small>
+        ${submit("Salvar taxa")}</div></form>`;
+      const form = list.querySelector("form");
+      form.elements.fee.value = onlineFee / 100;
+      onSubmit(form, fields => {
+        onlineFee = Math.round(fields.fee.valueAsNumber * 100);
+        render();
+      });
       return;
     }
     if (current === "recipes") for (const recipe of recipes) {
@@ -409,6 +432,88 @@
       .find(control => !control.closest("[hidden]"))?.focus();
     return body.querySelector("form");
   }
+  const searchText = value => value.normalize("NFD").replace(/\p{M}/gu,"").toLocaleLowerCase("pt-BR").trim();
+  let pickerCount = 0;
+  function searchable(select) {
+    if (select.disabled) return select;
+    const wrapper = element("span","","picker");
+    const input = document.createElement("input");
+    const results = element("span","","picker-list");
+    results.id = `picker-${++pickerCount}`;
+    results.hidden = true;
+    results.setAttribute("role","listbox");
+    input.type = "text";
+    input.autocomplete = "off";
+    input.placeholder = "Digite para buscar";
+    input.setAttribute("aria-label",select.closest("label").firstChild.textContent.trim());
+    input.setAttribute("role","combobox");
+    input.setAttribute("aria-autocomplete","list");
+    input.setAttribute("aria-controls",results.id);
+    input.setAttribute("aria-expanded","false");
+    select.hidden = true;
+    select.after(wrapper);
+    wrapper.append(input,results);
+    let matches = [];
+    let active = -1;
+    const close = () => {
+      results.hidden = true;
+      input.setAttribute("aria-expanded","false");
+      input.removeAttribute("aria-activedescendant");
+      input.value = select.selectedOptions[0]?.textContent ?? "";
+    };
+    const choose = option => {
+      select.selectedIndex = option.index;
+      close();
+      select.dispatchEvent(new Event("change",{bubbles:true}));
+    };
+    const highlight = index => {
+      active = index;
+      [...results.children].forEach((item,i) => item.setAttribute("aria-selected",String(i === active)));
+      const item = results.children[active];
+      input.setAttribute("aria-activedescendant",item.id);
+      item.scrollIntoView({block:"nearest"});
+    };
+    const filter = term => {
+      const query = searchText(term);
+      matches = [...select.options].filter(option => !option.disabled && searchText(option.textContent).includes(query));
+      results.replaceChildren();
+      for (const option of matches) {
+        const item = element("span",option.textContent,"picker-option");
+        item.id = `${results.id}-${option.index}`;
+        item.setAttribute("role","option");
+        item.setAttribute("aria-selected","false");
+        item.addEventListener("mousedown",event => event.preventDefault());
+        item.addEventListener("click",() => choose(option));
+        results.append(item);
+      }
+      if (!matches.length) results.append(element("small","Nenhum resultado.","picker-empty"));
+      active = -1;
+      input.removeAttribute("aria-activedescendant");
+      results.hidden = false;
+      input.setAttribute("aria-expanded","true");
+    };
+    input.addEventListener("focus",() => { filter(""); input.select(); });
+    input.addEventListener("click",() => { if (results.hidden) { filter(""); input.select(); } });
+    input.addEventListener("input",() => filter(input.value));
+    input.addEventListener("blur",close);
+    input.addEventListener("keydown",event => {
+      if (event.key === "ArrowDown" || event.key === "ArrowUp") {
+        event.preventDefault();
+        if (results.hidden) filter("");
+        if (matches.length) highlight(event.key === "ArrowDown" ? (active + 1) % matches.length
+          : (active < 0 ? matches.length - 1 : (active - 1 + matches.length) % matches.length));
+      } else if (event.key === "Enter" && !results.hidden) {
+        event.preventDefault();
+        if (matches.length) choose(matches[Math.max(active,0)]);
+      } else if (event.key === "Escape" && !results.hidden) {
+        event.preventDefault();
+        event.stopPropagation();
+        close();
+      }
+    });
+    close();
+    return input;
+  }
   const unitOptions = Object.keys(units).map(unit => new Option(unit === "un" ? "Unidade" : unit,unit).outerHTML).join("");
   const numeric = (name, label, min = 0, step = "0.01") => `<label>${label}<input name="${name}" type="number" min="${min}" step="${step}" required></label>`;
   const measurement = (name,label) => `<div class="pair">${numeric(name,label,0.001,"any")}<label>Unidade<select name="${name}Unit">${unitOptions}</select></label></div>`;
@@ -493,6 +598,7 @@
     });
     settings.addEventListener("invalid", () => { settings.open = true; }, true);
     products.forEach((item,index) => fields.product.add(new Option(`${item.name} (${item.type})`,index)));
+    searchable(fields.product);
     fields.made.value = todayInSaoPaulo();
     fields.expires.min = fields.made.value;
     fields.made.addEventListener("change", () => { fields.expires.min = fields.made.value; });
@@ -704,11 +810,12 @@
     }
     const fields = form.elements;
     for (const [id,supply] of supplies.entries()) fields.supply.add(new Option(supply.name,id));
+    let supplySearch;
     if (!editing) {
       const add = button("Adicionar ingrediente",() => {
         form.hidden = false;
         add.hidden = true;
-        fields.supply.focus();
+        supplySearch.focus();
       },"primary");
       form.before(add);
     }
@@ -752,7 +859,8 @@
       fields.equivalent.value = editing.equivalent || "";
       update();
     }
-    if (editing) fields.supply.focus();
+    supplySearch = searchable(fields.supply);
+    if (editing) supplySearch.focus();
     onSubmit(form,(values,result) => {
       const supply = Number(values.supply.value);
       const amount = values.amount.valueAsNumber;
@@ -772,7 +880,7 @@
   }
   function priceRecipe(recipe) {
     const cost = costOf(recipe);
-    const form = show(recipe.name,`<p>Custo dos insumos por prato: <strong>${format(cost)}</strong></p><form>${numeric("target","Qual lucro você quer ter por prato (R$)?")}<dl class="amounts"><div><dt>Venda direta · custo + lucro</dt><dd id="direct-price">—</dd></div><div><dt>Preço no iFood · inclui taxa de 16,69%</dt><dd id="ifood-price">—</dd><small id="ifood-fee"></small></div></dl><details><summary>Ajustar os preços de venda</summary>${numeric("direct","Preço na venda direta (R$)")}${numeric("delivery","Preço no iFood (R$)")}</details>${submit("Salvar preços")}</form>`);
+    const form = show(recipe.name,`<p>Custo dos insumos por prato: <strong>${format(cost)}</strong></p><form>${numeric("target","Qual lucro você quer ter por prato (R$)?")}<dl class="amounts"><div><dt>Venda direta · custo + lucro</dt><dd id="direct-price">—</dd></div><div><dt>Preço no iFood · inclui taxa de ${feeLabel(onlineFee)}</dt><dd id="ifood-price">—</dd><small id="ifood-fee"></small></div></dl><details><summary>Ajustar os preços de venda</summary>${numeric("direct","Preço na venda direta (R$)")}${numeric("delivery","Preço no iFood (R$)")}</details>${submit("Salvar preços")}</form>`);
     const fields = form.elements;
     for (const name of ["target","direct","delivery"]) fields[name].required = false;
     if (recipe.target != null) fields.target.value = recipe.target;
@@ -860,6 +968,7 @@
       price.value = selected().price;
       line.append(button("Remover bebida",() => { readLines.delete(line); line.remove(); }));
       container.append(line);
+      searchable(select);
       readLines.set(line,() => ({name:selected().name,cost:selected().cost,quantity:quantity.valueAsNumber,price:price.valueAsNumber}));
     };
     for (const drink of previous?.drinks ?? []) add(drink);
@@ -882,7 +991,8 @@
     update();
   }
   function newSale(previous) {
-    const form = show(previous ? "Editar venda" : "Registrar venda",`<form>${recipeField}<div id="meal-fields" class="pair">${numeric("quantity","Quantos pratos?",1,"1")}${numeric("price","Preço por prato (R$)")}</div><div id="sale-drinks"></div><label>Data da venda<input type="date" name="date" required></label><label>Cliente (opcional)<input name="customer"></label><label>Onde vendeu?<select name="channel"><option value="direct">Venda direta</option><option value="ifood">iFood (16,69%)</option></select></label>${submit("Salvar venda")}</form>`);
+    const saleFee = previous?.channel === "iFood" ? (previous.onlineFee ?? DEFAULT_ONLINE_FEE) : onlineFee;
+    const form = show(previous ? "Editar venda" : "Registrar venda",`<form>${recipeField}<div id="meal-fields" class="pair">${numeric("quantity","Quantos pratos?",1,"1")}${numeric("price","Preço por prato (R$)")}</div><div id="sale-drinks"></div><label>Data da venda<input type="date" name="date" required></label><label>Cliente (opcional)<input name="customer"></label><label>Onde vendeu?<select name="channel"><option value="direct">Venda direta</option><option value="ifood">iFood (${feeLabel(saleFee)})</option></select></label>${submit("Salvar venda")}</form>`);
     const fields = form.elements;
     fields.date.value = todayInSaoPaulo();
     if (previous) {
@@ -908,6 +1018,7 @@
     fields.recipe.addEventListener("change",toggleMeal);
     toggleMeal();
     const readDrinks = saleDrinkRows(form,previous);
+    searchable(fields.recipe);
     onSubmit(form,(fields,result) => {
       const soldDrinks = readDrinks();
       const hasMeal = fields.recipe.value !== "";
@@ -919,9 +1030,9 @@
         ? (previous.unitCost ?? previous.totals.supplies / previous.quantity / 100) : costOf(recipe);
       const isIfood = fields.channel.value === "ifood";
       const channel = isIfood ? "iFood" : "Venda direta";
-      const totals = saleTotals(quantity,price,cost,isIfood,soldDrinks);
+      const totals = saleTotals(quantity,price,cost,isIfood,soldDrinks,saleFee);
       const sale = {name:hasMeal ? (recipe?.name ?? previous.name) : "",quantity,channel,date:fields.date.value,
-        customer:fields.customer.value.trim(),unitCost:cost,mealPrice:price,drinks:soldDrinks,totals};
+        customer:fields.customer.value.trim(),unitCost:cost,mealPrice:price,drinks:soldDrinks,onlineFee:isIfood ? saleFee : 0,totals};
       if (previous) sales[sales.indexOf(previous)] = sale;
       else sales.unshift(sale);
       editor.close();

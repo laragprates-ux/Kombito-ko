@@ -137,6 +137,10 @@ class Handler(BaseHTTPRequestHandler):
         revision, updated = data["revision"], data["state"]
         if type(revision) is not int or not all(isinstance(updated[key], list) for key in COLLECTIONS):
             raise ValueError("Dados de gravação inválidos.")
+        if "onlineFee" in updated and (
+            type(updated["onlineFee"]) is not int or not 0 <= updated["onlineFee"] < 10000
+        ):
+            raise ValueError("Informe uma taxa entre 0% e 99,99%.")
         with database() as db:
             current, raw = db.execute("SELECT versao, dados FROM kombito_web_estado WHERE id = 1").rows[0]
             if current != revision:
@@ -144,6 +148,8 @@ class Handler(BaseHTTPRequestHandler):
                 return
             saved = json.loads(raw)
             saved.update({key: updated[key] for key in COLLECTIONS})
+            if "onlineFee" in updated:
+                saved["onlineFee"] = updated["onlineFee"]
             result = db.execute(
                 "UPDATE kombito_web_estado SET versao = versao + 1, dados = ? WHERE id = 1 AND versao = ?",
                 [json.dumps(saved, allow_nan=False), revision],
