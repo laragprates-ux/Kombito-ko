@@ -41,6 +41,15 @@
   .sale { padding:14px 18px; }
   .sale + .sale { border-top:1px solid var(--line); }
   .sale .row { padding:0; }
+  .report { padding:clamp(14px,3vw,24px); }
+  .report h2 { margin:20px 0 12px; font-size:1.1rem; }
+  .report .amounts { grid-template-columns:repeat(auto-fit,minmax(130px,1fr)); }
+  .report .amounts > div { border:1px solid var(--line); background:var(--bg); border-radius:10px; padding:12px; }
+  .report .amounts small { display:block; margin-top:5px; font-size:.75rem; }
+  .report-table { overflow-x:auto; }
+  .report-table table { width:100%; border-collapse:collapse; }
+  .report-table th, .report-table td { padding:8px 10px; text-align:left; border-bottom:1px solid var(--line); }
+  .report-table td:not(:first-child), .report-table th:not(:first-child) { white-space:nowrap; text-align:right; }
   .amounts { display:grid; grid-template-columns:repeat(auto-fit,minmax(110px,1fr)); gap:12px; margin:14px 0 0; }
   .amounts dt { color:var(--muted); font-size:.88rem; }
   .amounts dd { margin:4px 0 0; font-weight:700; }
@@ -97,6 +106,7 @@
     <button data-page="drinks">Bebidas</button>
     <button data-page="prices">Preços</button>
     <button data-page="sales">Vendas</button>
+    <button data-page="reports">Relatórios</button>
     <button data-page="labels">Etiquetas</button>
     <button data-page="settings">Configurações</button>
     <button data-page="company">Empresa</button>
@@ -280,6 +290,7 @@
     drinks:{title:"Bebidas", action:"Nova bebida", open:() => editDrink()},
     labels:{title:"Etiquetas",action:"",open:null},
     sales:{title:"Vendas", action:"Registrar venda", open:() => newSale()},
+    reports:{title:"Relatórios",action:"",open:null},
   };
   function element(tag, value, css) {
     const node = document.createElement(tag);
@@ -320,6 +331,95 @@
     card.append(amounts);
     return card;
   }
+  function summarizeSales(entries) {
+    const summary = {revenue:0,cost:0,costRevenue:0,costCount:0,estimated:0,
+      fees:0,feeCount:0,result:0,resultCount:0,meals:0,drinks:0,days:new Map(),dishes:new Map()};
+    for (const sale of entries) {
+      const {revenue, supplies:cost, fee} = sale.totals ?? {};
+      const quantity = sale.quantity || 0;
+      summary.meals += quantity;
+      summary.drinks += (sale.drinks ?? []).reduce((total,drink) => total + drink.quantity,0);
+      if (quantity && sale.name) summary.dishes.set(sale.name,(summary.dishes.get(sale.name) ?? 0) + quantity);
+      const key = sale.date || "";
+      const day = summary.days.get(key) ?? {count:0,revenue:0};
+      day.count++;
+      if (Number.isFinite(revenue)) {
+        day.revenue += revenue;
+        summary.revenue += revenue;
+      }
+      summary.days.set(key,day);
+      if (Number.isFinite(fee)) {
+        summary.fees += fee;
+        summary.feeCount++;
+      }
+      if (Number.isFinite(cost) && Number.isFinite(revenue)) {
+        summary.cost += cost;
+        summary.costRevenue += revenue;
+        summary.costCount++;
+        if (sale.estimated) summary.estimated++;
+        if (Number.isFinite(fee)) {
+          summary.result += revenue - cost - fee;
+          summary.resultCount++;
+        }
+      }
+    }
+    return summary;
+  }
+  function reportTable(title, columns, rows) {
+    const section = element("section");
+    section.append(element("h2",title));
+    const wrapper = element("div","","report-table");
+    const table = element("table");
+    const header = table.createTHead().insertRow();
+    for (const label of columns) {
+      const col = element("th",label);
+      col.scope = "col";
+      header.append(col);
+    }
+    const body = table.createTBody();
+    for (const row of rows) {
+      const entry = body.insertRow();
+      for (const value of row) entry.append(element("td",value));
+    }
+    wrapper.append(table);
+    section.append(wrapper);
+    return section;
+  }
+  function renderReports(entries) {
+    if (!entries.length) {
+      list.append(row("Nenhuma venda nesse período","Escolha outro período para consultar os relatórios."));
+      return;
+    }
+    const summary = summarizeSales(entries);
+    const report = element("div","","report");
+    const metrics = element("dl","","amounts");
+    const cash = cents => format(cents / 100);
+    const coverage = count => `${count} de ${entries.length} vendas`;
+    const cmv = summary.costCount && summary.costRevenue > 0
+      ? (summary.cost / summary.costRevenue).toLocaleString("pt-BR",{style:"percent",maximumFractionDigits:2}) : "—";
+    const cards = [
+      ["Faturamento bruto",cash(summary.revenue),coverage(entries.length)],
+      ["Pedidos",entries.length,saleCounts(summary.meals,summary.drinks)],
+      ["Custo dos produtos",summary.costCount ? cash(summary.cost) : "—",coverage(summary.costCount)],
+      ["CMV",cmv,coverage(summary.costCount)],
+      ["Taxas de venda",summary.feeCount ? cash(summary.fees) : "—",coverage(summary.feeCount)],
+      ["Resultado após custos e taxas",summary.resultCount ? cash(summary.result) : "—",coverage(summary.resultCount)],
+    ];
+    for (const [name,value,detail] of cards) {
+      const metric = element("div");
+      const result = element("dd",value);
+      result.append(element("small",detail));
+      metric.append(element("dt",name),result);
+      metrics.append(metric);
+    }
+    report.append(metrics, element("p","CMV é o custo dos produtos dividido pelo faturamento das mesmas vendas. O resultado exclui despesas fixas.","muted"));
+    if (summary.estimated) report.append(element("p",`${summary.estimated} venda(s) com custo estimado no histórico.`,"muted"));
+    report.append(reportTable("Vendas por dia",["Data","Pedidos","Faturamento"],
+      [...summary.days].map(([date,day]) => [date ? date.split("-").reverse().join("/") : "Sem data",day.count,cash(day.revenue)])));
+    if (summary.dishes.size) report.append(reportTable("Pratos mais vendidos",["Prato","Unidades"],
+      [...summary.dishes].sort((a,b) => b[1] - a[1])));
+    list.append(report);
+  }
   function render(message = "") {
     void persistState();
     const brand = document.querySelector(".brand");
@@ -329,7 +429,7 @@
     brand.querySelector(".mark").hidden = Boolean(company.logo);
     brand.querySelector("#brand-name").textContent = company.name || "Kombito";
     const page = pages[current];
-    salesFilters.hidden = current !== "sales";
+    salesFilters.hidden = current !== "sales" && current !== "reports";
     notice.textContent = message && serializeState() === savedState ? message : "";
     main.querySelector("h1").textContent = page.title;
     primary.hidden = !page.action;
@@ -401,7 +501,7 @@
       }
       if (!drinks.length) list.append(row("Nenhuma bebida cadastrada","Clique em Nova bebida para começar."));
     }
-    if (current === "sales") {
+    if (current === "sales" || current === "reports") {
       const period = salesPeriod.value;
       dateRange.hidden = period !== "custom";
       if (period === "custom" && (!salesFrom.value || !salesTo.value || salesFrom.value > salesTo.value)) {
@@ -409,6 +509,10 @@
         return;
       }
       const visibleSales = salesInPeriod(sales,period,salesFrom.value,salesTo.value,salesOrder.value,todayInSaoPaulo());
+      if (current === "reports") {
+        renderReports(visibleSales);
+        return;
+      }
       if (!sales.length) list.append(row("Nenhuma venda registrada","Clique em Registrar venda para adicionar a primeira."));
       else if (!visibleSales.length) list.append(row("Nenhuma venda nesse período","Escolha outro período para consultar o histórico."));
       else {
