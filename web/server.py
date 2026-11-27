@@ -149,6 +149,7 @@ class Handler(BaseHTTPRequestHandler):
         html = folha_etiquetas(
             name, date.fromisoformat(data["made"]), date.fromisoformat(data["expires"]), count, lot,
             tipo=data["kind"], conservacao=data.get("storage", ""),
+            formato=data.get("format", "a4"), largura=data.get("width"), altura=data.get("height"),
         )
         with database() as db:
             db.execute("INSERT INTO kombito_web_etiquetas(dados) VALUES (?)",

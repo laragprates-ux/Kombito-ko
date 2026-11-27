@@ -441,7 +441,15 @@
       <p id="label-guidance"></p>
       <div class="pair"><label>Cópias<input name="copies" type="number" min="1" max="240" value="1" required></label>
       <label>Lote (opcional)<input name="lot" maxlength="32"></label></div>
-      ${submit("Visualizar folha A4")}</form>
+      <label>Formato de impressão<select name="format">
+        <option value="etiquetadora">Etiquetadora · uma etiqueta por página</option>
+        <option value="a4">Folha A4 · várias por página</option>
+      </select></label>
+      <div class="pair" id="label-dimensions">
+        ${numeric("width","Largura (mm)",25,"0.1")}
+        ${numeric("height","Altura (mm)",20,"0.1")}
+      </div>
+      ${submit("Visualizar impressão")}</form>
       <section class="label-preview" aria-label="Prévia da etiqueta">
         <h2>Prévia da etiqueta</h2>
         <div class="label-paper"><h3 data-preview="product"></h3><dl>
@@ -452,6 +460,9 @@
       </section></div>`;
     const form = list.querySelector("form");
     const fields = form.elements;
+    fields.width.max = fields.height.max = "220";
+    fields.width.value = "60";
+    fields.height.value = "40";
     products.forEach((item,index) => fields.product.add(new Option(`${item.name} (${item.type})`,index)));
     fields.made.value = todayInSaoPaulo();
     fields.expires.min = fields.made.value;
@@ -486,11 +497,17 @@
       preview("lot").textContent = lot ? `Lote ${lot}` : "";
       const copies = fields.copies.valueAsNumber;
       const sheets = Math.ceil(copies / 24);
+      const roll = fields.format.value === "etiquetadora";
+      form.querySelector("#label-dimensions").hidden = !roll;
+      fields.width.disabled = fields.height.disabled = !roll;
+      const dimensions = roll && fields.width.validity.valid && fields.height.validity.valid
+        ? ` de ${fields.width.valueAsNumber.toLocaleString("pt-BR")} × ${fields.height.valueAsNumber.toLocaleString("pt-BR")} mm` : "";
       preview("sheets").textContent = fields.copies.validity.valid
-        ? `${copies} ${copies === 1 ? "etiqueta" : "etiquetas"} em ${sheets} ${sheets === 1 ? "folha" : "folhas"} A4` : "";
+        ? `${copies} ${copies === 1 ? "etiqueta" : "etiquetas"}${roll ? dimensions : ` em ${sheets} ${sheets === 1 ? "folha" : "folhas"} A4`}` : "";
     };
     fields.product.addEventListener("change", () => { defaultKind(); updatePreview(); });
     fields.kind.addEventListener("change", () => { updateKind(); updatePreview(); });
+    fields.format.addEventListener("change", updatePreview);
     form.addEventListener("input", updatePreview);
     defaultKind();
     updatePreview();
@@ -501,7 +518,8 @@
           body:JSON.stringify({name:products[Number(values.product.value)].name,
             made:values.made.value, expires:values.expires.value,
             copies:values.copies.valueAsNumber, lot:values.lot.value.trim(),
-            kind:values.kind.value, storage:values.storage.disabled ? "" : values.storage.value}),
+            kind:values.kind.value, storage:values.storage.disabled ? "" : values.storage.value,
+            format:values.format.value, width:values.width.valueAsNumber, height:values.height.valueAsNumber}),
         });
         if (!response.ok) {
           const error = await response.json();
@@ -509,7 +527,7 @@
           return;
         }
         const url = URL.createObjectURL(await response.blob());
-        show("Folha para impressão", '<iframe class="label-sheet-frame" title="Folha de etiquetas para impressão"></iframe><p><a class="muted" download="etiquetas-kombito.html">Baixar folha HTML</a></p>');
+        show("Prévia de impressão", '<iframe class="label-sheet-frame" title="Etiquetas para impressão"></iframe><p><a class="muted" download="etiquetas-kombito.html">Baixar etiquetas em HTML</a></p>');
         body.querySelector("iframe").src = url;
         const link = body.querySelector("a");
         link.href = url;
