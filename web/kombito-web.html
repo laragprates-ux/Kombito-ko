@@ -56,6 +56,8 @@
   .label-controls h2, .label-preview h2 { margin:0 0 6px; font-size:1.12rem; }
   .label-controls label { font-size:.88rem; }
   .label-controls [hidden] { display:none; }
+  .label-settings { border:1px solid var(--line); border-radius:8px; padding:10px 12px; }
+  .label-settings summary { font-size:.88rem; font-weight:650; }
   #label-guidance { margin:6px 0; color:var(--muted); font-size:.8rem; line-height:1.45; }
   .label-preview { background:#211e18; }
   .label-paper { margin:22px 0 15px; padding:18px; border-radius:10px; background:#fffdf6; color:#292215; box-shadow:0 6px 18px #0004; overflow-wrap:anywhere; }
@@ -441,14 +443,17 @@
       <p id="label-guidance"></p>
       <div class="pair"><label>Cópias<input name="copies" type="number" min="1" max="240" value="1" required></label>
       <label>Lote (opcional)<input name="lot" maxlength="32"></label></div>
-      <label>Formato de impressão<select name="format">
-        <option value="etiquetadora">Etiquetadora · uma etiqueta por página</option>
-        <option value="a4">Folha A4 · várias por página</option>
-      </select></label>
-      <div class="pair" id="label-dimensions">
-        ${numeric("width","Largura (mm)",25,"0.1")}
-        ${numeric("height","Altura (mm)",20,"0.1")}
-      </div>
+      <details class="label-settings">
+        <summary>Configurar tamanho da etiqueta</summary>
+        <label>Formato de impressão<select name="format">
+          <option value="etiquetadora">Etiquetadora · uma etiqueta por página</option>
+          <option value="a4">Folha A4 · várias por página</option>
+        </select></label>
+        <div class="pair" id="label-dimensions">
+          ${numeric("width","Largura (mm)",25,"0.1")}
+          ${numeric("height","Altura (mm)",20,"0.1")}
+        </div>
+      </details>
       ${submit("Visualizar impressão")}</form>
       <section class="label-preview" aria-label="Prévia da etiqueta">
         <h2>Prévia da etiqueta</h2>
@@ -463,6 +468,30 @@
     fields.width.max = fields.height.max = "220";
     fields.width.value = "60";
     fields.height.value = "40";
+    const settings = form.querySelector(".label-settings");
+    const settingsKey = "kombito-impressao-etiquetas";
+    try {
+      const saved = JSON.parse(localStorage.getItem(settingsKey));
+      if (saved) {
+        if (["etiquetadora","a4"].includes(saved.format)) fields.format.value = saved.format;
+        for (const name of ["width","height"]) {
+          if (Number.isFinite(saved[name])) {
+            const defaultValue = fields[name].value;
+            fields[name].value = saved[name];
+            if (!fields[name].validity.valid) fields[name].value = defaultValue;
+          }
+        }
+      }
+    } catch { /* Use defaults when browser preferences are unavailable. */ }
+    settings.addEventListener("change", () => {
+      if (![fields.width,fields.height].every(field => field.validity.valid && field.value !== "")) return;
+      try {
+        localStorage.setItem(settingsKey, JSON.stringify({
+          format:fields.format.value,width:fields.width.valueAsNumber,height:fields.height.valueAsNumber,
+        }));
+      } catch { /* Printing works without browser preferences. */ }
+    });
+    settings.addEventListener("invalid", () => { settings.open = true; }, true);
     products.forEach((item,index) => fields.product.add(new Option(`${item.name} (${item.type})`,index)));
     fields.made.value = todayInSaoPaulo();
     fields.expires.min = fields.made.value;
