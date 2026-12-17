@@ -44,6 +44,7 @@
   #meals .pair { grid-template-columns:repeat(2,minmax(0,1fr)); }
   .sale { padding:14px 18px; }
   .sale + .sale { border-top:1px solid var(--line); }
+  .sale-value { display:block; margin-top:8px; }
   .sale .row { padding:0; }
   .report { padding:clamp(14px,3vw,24px); }
   .report h2 { margin:20px 0 12px; font-size:1.1rem; }
@@ -57,13 +58,6 @@
   .amounts { display:grid; grid-template-columns:repeat(auto-fit,minmax(110px,1fr)); gap:12px; margin:14px 0 0; }
   .amounts dt { color:var(--muted); font-size:.88rem; }
   .amounts dd { margin:4px 0 0; font-weight:700; }
-  .balance { display:flex; justify-content:space-between; gap:10px; flex-wrap:wrap; margin:10px 0; color:var(--muted); }
-  .balance strong { color:var(--text); }
-  .balance.gross,.balance.net { font-size:1.12rem; font-weight:700; color:var(--text); margin:16px 0; }
-  .balance.net { border-top:1px solid var(--line); padding-top:14px; margin-bottom:6px; }
-  .balance.net strong { color:#72dfa5; }
-  .overview h3 { font-size:1rem; margin:22px 0 10px; border-top:1px solid var(--line); padding-top:18px; }
-  .overview h3:last-child { margin-bottom:0; }
   @media(max-width:600px) { #sales-filters > .pair:first-child { grid-template-columns:1fr; } }
   .sales-filters { margin-top:20px; }
   .vr-toggle { display:flex; gap:10px; align-items:center; min-height:44px; cursor:pointer; }
@@ -345,14 +339,7 @@
       heading.append(actions);
     }
     card.append(heading);
-    const amounts = element("dl","","amounts");
-    const labels = {revenue:"Total vendido",supplies:"Custo dos produtos",fee:"Taxas do iFood",...(totals.vrFee != null ? {vrFee:"Taxa do VR"} : {}),profit:"Lucro estimado"};
-    for (const [key,label] of Object.entries(labels)) {
-      const metric = element("div","");
-      metric.append(element("dt",label),element("dd",totals[key] == null ? "Não informado" : format(totals[key] / 100)));
-      amounts.append(metric);
-    }
-    card.append(amounts);
+    card.append(element("strong",totals.revenue == null ? "Valor não informado" : format(totals.revenue / 100),"sale-value"));
     return card;
   }
   function summarizeSales(entries) {
@@ -446,6 +433,16 @@
     }
     report.append(metrics, element("p","CMV é o custo dos produtos dividido pelo faturamento das mesmas vendas. O resultado exclui despesas fixas.","muted"));
     if (summary.estimated) report.append(element("p",`${summary.estimated} venda(s) com custo estimado no histórico.`,"muted"));
+    if (summary.resultCount === entries.length && summary.revenue > 0) {
+      const margin = (summary.result / summary.revenue).toLocaleString("pt-BR",{style:"percent",maximumFractionDigits:1});
+      report.append(element("p","Margem estimada de "+margin));
+    }
+    const origins = [];
+    for (const [channel,label] of [["iFood","iFood"],["Venda direta","Vendas diretas"],["","Origem desconhecida"]]) {
+      const group = entries.filter(sale => (sale.historical || !["iFood","Venda direta"].includes(sale.channel) ? "" : sale.channel) === channel);
+      if (group.length) origins.push([label,group.length,cash(summarizeSales(group).revenue)]);
+    }
+    report.append(reportTable("Vendas por origem",["Origem","Pedidos","Faturamento"],origins));
     report.append(reportTable("Vendas por dia",["Data","Pedidos","Faturamento"],
       [...summary.days].map(([date,day]) => [date ? date.split("-").reverse().join("/") : "Sem data",day.count,cash(day.revenue)])));
     if (summary.dishes.size) report.append(reportTable("Pratos mais vendidos",["Prato","Unidades"],
@@ -547,34 +544,6 @@
       }
       if (!sales.length) list.append(row("Nenhuma venda registrada","Clique em Registrar venda para adicionar a primeira."));
       else if (!visibleSales.length) list.append(row("Nenhuma venda nesse período","Escolha outro período para consultar o histórico."));
-      else {
-        const sum = summarizeSales(visibleSales);
-        const panel = element("article","","sale overview");
-        panel.append(row("Resumo de vendas",saleCounts(sum.meals,sum.drinks)));
-        const line = (label,cents,css="") => {
-          const item = element("div","","balance "+css);
-          item.append(element("span",label),element("strong",cents == null ? "Pendente" : format(cents/100)));
-          panel.append(item);
-        };
-        const n = visibleSales.length;
-        line("Total vendido",sum.revenue,"gross");
-        line(sum.costCount === n ? "Custo dos produtos" : "Custos conhecidos",sum.costCount ? sum.cost : null);
-        line(sum.feeCount === n ? "Taxas do iFood" : "Taxas conhecidas do iFood",sum.feeCount ? sum.fees : null);
-        if (sum.vrCount) line("Taxas do VR",sum.vrFees);
-        const missing = n - sum.resultCount;
-        line(missing ? "Lucro parcial" : "Lucro estimado",sum.resultCount ? sum.result : null,"net");
-        if (missing) panel.append(element("small",missing === 1 ?
-          "1 venda ficou fora do lucro por falta de custo ou taxa." :
-          missing+" vendas ficaram fora do lucro por falta de custo ou taxa."));
-        else if (sum.revenue > 0) panel.append(element("small","Margem estimada de "+(sum.result/sum.revenue).toLocaleString("pt-BR",{style:"percent",maximumFractionDigits:1})));
-        panel.append(element("h3","Vendas por origem"));
-        for (const [channel,label] of [["iFood","iFood"],["Venda direta","Vendas diretas"],["","Origem desconhecida"]]) {
-          const group = visibleSales.filter(sale => (sale.historical || !["iFood","Venda direta"].includes(sale.channel) ? "" : sale.channel) === channel);
-          if (channel || group.length) line(label,summarizeSales(group).revenue);
-        }
-        panel.append(element("h3","Histórico de vendas"));
-        list.append(panel);
-      }
       for (const sale of visibleSales) {
         const quantity = saleCounts(sale.quantity,drinkCount(sale));
         const detail = [quantity,sale.historical ? "Canal não registrado" : sale.channel,sale.vr ? "VR "+feeLabel(sale.vr.rate) : "",sale.date?.split("-").reverse().join("/"),sale.customer,sale.estimated ? "Custo estimado" : ""].filter(Boolean).join(" · ");
