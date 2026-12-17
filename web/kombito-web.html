@@ -73,9 +73,7 @@
   .sale-form .sign:hover { background:#ffffff0d; }
   .sale-form .sign.minus, #meals button.minus { color:var(--muted); border:1px solid var(--line); }
   .sale-form .extra-head { font-size:.9rem; color:var(--muted); border:0; min-height:40px; }
-  .sale-form .payment { display:flex; align-items:center; justify-content:space-between; }
   .sale-form .vr-toggle { margin:0; }
-  .sale-form .payment button { padding:4px 10px; color:var(--accent); font-size:1.2rem; }
   .sale-form fieldset legend { display:flex; align-items:center; gap:12px; }
 
   .sales-filters label { margin:0; }
@@ -1387,8 +1385,8 @@
   }
   function orderTotals(meals,drinks,isIfood,rate,vr) {
     const totals = saleTotals(0,0,0,isIfood,[...meals,...meals.flatMap(m => m.extras),...drinks],rate);
-    if (vr) {
-      const base = vr.base === "partial" ? vr.amount : totals.revenue - (vr.base === "net" ? totals.fee : 0);
+    if (isIfood && vr) {
+      const base = totals.revenue - totals.fee;
       totals.vrFee = Math.round(base * vr.rate / FEE_SCALE);
       if (totals.profit != null) totals.profit -= totals.vrFee;
     }
@@ -1398,9 +1396,7 @@
     const saleFee = previous?.channel === "iFood" ? (previous.onlineFee ?? DEFAULT_ONLINE_FEE) : onlineFee;
     const form = show(previous ? "Editar venda" : "Registrar venda",`<form class="sale-form">
       <label>Onde vendeu?<select name="channel"><option value="direct">Venda direta</option><option value="ifood">iFood</option></select></label>
-      <div class="payment"><label class="vr-toggle"><input type="checkbox" name="useVR">Vale-alimentação (VR)</label>
-      <button type="button" id="partial-vr" title="Pagamento parcial com VR" aria-label="Pagamento parcial com VR" aria-pressed="false" hidden>½</button></div>
-      <label hidden>Valor pago com VR (R$)<input name="vrAmount" type="number" min="0.01" step="0.01" required disabled></label>
+      <label class="vr-toggle" hidden><input type="checkbox" name="useVR" disabled>Vale-alimentação (VR)</label>
       <div id="meals"></div><div id="sale-drinks"></div>
       <label>Data da venda<input type="date" name="date" required></label><label>Cliente (opcional)<input name="customer"></label>${submit("Salvar venda")}</form>`);
     const fields = form.elements;
@@ -1409,24 +1405,17 @@
     fields.channel.value = previous?.channel === "iFood" ? "ifood" : "direct";
     const readMeals = mealRows(form,previous);
     const readDrinks = saleDrinkRows(form,previous);
-    const partialButton = form.querySelector("#partial-vr");
-    let partial = previous?.vr?.base === "partial";
     fields.useVR.checked = Boolean(previous?.vr);
-    fields.vrAmount.value = partial ? previous.vr.amount / 100 : "";
     function syncVR() {
-      partialButton.hidden = !fields.useVR.checked;
-      partialButton.setAttribute("aria-pressed",String(partial));
-      fields.vrAmount.parentElement.hidden = fields.vrAmount.disabled = !fields.useVR.checked || !partial;
+      const direct = fields.channel.value !== "ifood";
+      fields.useVR.parentElement.hidden = fields.useVR.disabled = direct;
+      if (direct) fields.useVR.checked = false;
     }
-    partialButton.onclick = () => { partial = !partial; syncVR(); };
-    fields.useVR.onchange = () => { partial = false; syncVR(); };
+    fields.channel.addEventListener("change",syncVR);
     syncVR();
     function readVR() {
-      if (!fields.useVR.checked) return null;
-      const same = previous?.channel === (fields.channel.value === "ifood" ? "iFood" : "Venda direta");
-      const base = partial ? "partial" : same && previous?.vr?.base === "total" ? "total" :
-        fields.channel.value === "ifood" ? "net" : "total";
-      return {base,rate:previous?.vr?.rate ?? vrFee,amount:partial ? Math.round(fields.vrAmount.valueAsNumber*100) : null};
+      if (fields.channel.value !== "ifood" || !fields.useVR.checked) return null;
+      return {base:"net",rate:previous?.vr?.rate ?? vrFee};
     }
     onSubmit(form,(fields,result) => {
       const meals = readMeals(), soldDrinks = readDrinks();
@@ -1439,7 +1428,6 @@
       const channel = isIfood ? "iFood" : "Venda direta";
       const vr = readVR();
       const totals = orderTotals(meals,soldDrinks,isIfood,saleFee,vr);
-      if (vr?.amount > totals.revenue) { result.textContent = "O valor pago com VR supera o total da venda."; return; }
       const name = meals.length === 1 ? meals[0].name : meals.map(m => m.quantity+" × "+m.name).join(" + ");
       const sale = {name,quantity,meals,channel,vr,date:fields.date.value,
         customer:fields.customer.value.trim(),drinks:soldDrinks,onlineFee:isIfood ? saleFee : 0,totals};
