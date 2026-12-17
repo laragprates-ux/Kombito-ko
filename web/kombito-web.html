@@ -175,6 +175,7 @@
   function saleTotals(quantity, price, cost, isIfood, drinks = [], rate = onlineFee) {
     const revenue = drinks.reduce((sum,item) => sum + Math.round(item.price * 100) * item.quantity,Math.round(price * 100) * quantity);
     const fee = isIfood ? Math.round(revenue * rate / FEE_SCALE) : 0;
+    if (drinks.some(item => item.cost == null)) return {revenue,fee,supplies:null,profit:null};
     const supplies = Math.round(drinks.reduce((sum,item) => sum + item.cost * item.quantity,cost * quantity) * 100);
     return {revenue,fee,supplies,profit:revenue-fee-supplies};
   }
@@ -1312,11 +1313,14 @@
         const [qty,amount,cost] = block.querySelectorAll("input");
         type.value = item?.name ?? "Carne";
         qty.value = item?.quantity ?? 1;
-        amount.value = item?.price ?? "";
+        const extraPrice = () => type.value === "Frango" ? 4 : 6;
+        amount.value = item?.price ?? extraPrice();
+        cost.required = false;
+        cost.placeholder = "Opcional";
         cost.value = item?.cost ?? "";
-        type.addEventListener("change",() => { amount.value = cost.value = ""; });
-        portions.set(block,() => ({name:type.value,quantity:qty.valueAsNumber,price:amount.valueAsNumber,cost:cost.valueAsNumber}));
-        block.append(button("Remover adicional",() => { portions.delete(block); block.remove(); }));
+        type.addEventListener("change",() => { amount.value = extraPrice(); cost.value = ""; });
+        portions.set(block,() => ({name:type.value,quantity:qty.valueAsNumber,price:amount.valueAsNumber,cost:cost.value === "" ? null : cost.valueAsNumber}));
+        block.append(element("small","Sem o custo, o lucro desta venda fica pendente."),button("Remover adicional",() => { portions.delete(block); block.remove(); }));
         extras.insertBefore(block,extraButton);
       }
       const extraButton = button("+ Adicionar carne ou frango",() => addExtra());
