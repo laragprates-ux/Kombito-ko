@@ -343,7 +343,7 @@
     return card;
   }
   function summarizeSales(entries) {
-    const summary = {revenue:0,cost:0,costRevenue:0,costCount:0,estimated:0,
+    const summary = {revenue:0,mealRevenue:0,drinkRevenue:0,extraRevenue:0,extraCount:0,unclassified:0,cost:0,costRevenue:0,costCount:0,estimated:0,
       fees:0,vrFees:0,vrCount:0,feeCount:0,result:0,resultCount:0,meals:0,drinks:0,days:new Map(),dishes:new Map()};
     for (const sale of entries) {
       const {revenue, supplies:cost, fee} = sale.totals ?? {};
@@ -364,6 +364,17 @@
       if (Number.isFinite(revenue)) {
         day.revenue += revenue;
         summary.revenue += revenue;
+        const itemTotal = items => items.reduce((sum,item) => sum + Math.round(item.price * 100) * item.quantity,0);
+        const extras = (sale.meals ?? []).flatMap(meal => meal.extras ?? []);
+        const drinksTotal = quantity ? itemTotal(sale.drinks ?? []) : revenue;
+        const extrasTotal = itemTotal(extras);
+        const mealsTotal = revenue - drinksTotal - extrasTotal;
+        if (Number.isSafeInteger(mealsTotal) && mealsTotal >= 0 && (quantity || sale.drinks?.length)) {
+          summary.mealRevenue += mealsTotal;
+          summary.drinkRevenue += drinksTotal;
+          summary.extraRevenue += extrasTotal;
+          summary.extraCount += extras.reduce((count,item) => count + item.quantity,0);
+        } else summary.unclassified += revenue;
       }
       summary.days.set(key,day);
       if (Number.isFinite(fee)) {
@@ -442,6 +453,13 @@
       const group = entries.filter(sale => (sale.historical || !["iFood","Venda direta"].includes(sale.channel) ? "" : sale.channel) === channel);
       if (group.length) origins.push([label,group.length,cash(summarizeSales(group).revenue)]);
     }
+    const categories = [
+      ["Pratos",summary.meals,cash(summary.mealRevenue)],
+      ["Refrigerantes e outras bebidas",summary.drinks,cash(summary.drinkRevenue)]
+    ];
+    if (summary.extraCount) categories.push(["Adicionais",summary.extraCount,cash(summary.extraRevenue)]);
+    if (summary.unclassified) categories.push(["Sem detalhamento","—",cash(summary.unclassified)]);
+    report.append(reportTable("Faturamento por categoria",["Categoria","Qtd.","Valor vendido"],categories));
     report.append(reportTable("Vendas por origem",["Origem","Pedidos","Faturamento"],origins));
     report.append(reportTable("Vendas por dia",["Data","Pedidos","Faturamento"],
       [...summary.days].map(([date,day]) => [date ? date.split("-").reverse().join("/") : "Sem data",day.count,cash(day.revenue)])));
