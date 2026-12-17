@@ -353,7 +353,9 @@
       const quantity = sale.quantity || 0;
       summary.meals += quantity;
       summary.drinks += (sale.drinks ?? []).reduce((total,drink) => total + drink.quantity,0);
-      if (quantity && sale.name) summary.dishes.set(sale.name,(summary.dishes.get(sale.name) ?? 0) + quantity);
+      for (const meal of sale.meals ?? [sale]) {
+        if (meal.quantity && meal.name) summary.dishes.set(meal.name,(summary.dishes.get(meal.name) ?? 0) + meal.quantity);
+      }
       const key = sale.date || "";
       const day = summary.days.get(key) ?? {count:0,revenue:0};
       day.count++;
@@ -563,6 +565,12 @@
         const card = salesCard(title,detail,sale.totals,sale.historical ? null : () => newSale(sale),() => confirmRemoval(title,() => {
           sales.splice(sales.indexOf(sale),1);
         }));
+        if (sale.historical && imported?.canManageUsers) {
+          card.append(button("Excluir venda importada",() => confirmRemoval(title+" · "+detail+" · "+format(sale.totals.revenue/100),() => {
+            const index = sales.indexOf(sale);
+            if (index >= 0) sales.splice(index,1);
+          })));
+        }
         if (sale.drinks?.length) card.append(element("small",sale.drinks.map(item => `${item.quantity} × ${item.name}`).join(" · ")));
         list.append(card);
       }
@@ -1256,64 +1264,75 @@
     if (drinks.length) container.after(button("Adicionar bebida",() => add()));
     return () => [...readLines.values()].map(read => read());
   }
-  function selectRecipe(form) {
-    form.elements.recipe.add(new Option("Sem prato",""));
-    for (const [id,recipe] of recipes.entries()) if (recipe.items.length && costOf(recipe) != null) form.elements.recipe.add(new Option(recipe.name,id));
-  }
-  const recipeField = '<label>Prato<select name="recipe"></select></label>';
-  function fillSalePrice(form) {
-    const update = () => {
-      const recipe = recipes[form.elements.recipe.value];
-      const price = form.elements.channel.value === "ifood" ? recipe?.ifoodPrice : recipe?.price;
-      form.elements.price.value = price ?? "";
-    };
-    form.elements.recipe.addEventListener("change",update);
-    form.elements.channel.addEventListener("change",update);
-    update();
+  function mealRows(form,previous) {
+    const container = form.querySelector("#meals");
+    const channel = form.elements.channel;
+    const lines = new Map();
+    function add(original) {
+      const line = element("div","","sale");
+      line.innerHTML = `<label>Marmita<select></select></label><div class="pair">${numeric("quantity","Quantidade",1,"1")}${numeric("price","Preço unitário (R$)")}</div><small></small>`;
+      const select = line.querySelector("select");
+      const [quantity,price] = line.querySelectorAll("input");
+      const hint = line.querySelector("small");
+      select.add(new Option("Selecione a marmita",""));
+      if (original) select.add(new Option(original.name,"original"));
+      for (const [id,r] of recipes.entries()) {
+        if (r.items.length && costOf(r) != null) select.add(new Option(r.name,id));
+      }
+      if (original) select.value = "original";
+      quantity.value = original?.quantity ?? 1;
+      const recipe = () => select.value === "original" ?
+        recipes.find(r => r.name === original.name) : recipes[select.value];
+      function update() {
+        const empty = !select.value;
+        line.querySelector(".pair").hidden = quantity.disabled = price.disabled = empty;
+        const r = recipe();
+        const saved = select.value === "original" && previous.channel === (channel.value === "ifood" ? "iFood" : "Venda direta");
+        price.value = (saved ? original.price : channel.value === "ifood" ? r?.ifoodPrice : r?.price) ?? "";
+        hint.textContent = empty || price.value ? "" : "Preço não cadastrado para este canal. Informe o valor unitário.";
+      }
+      select.addEventListener("change",update);
+      price.addEventListener("input",() => { hint.textContent = ""; });
+      lines.set(line,{update,read:() => !select.value ? null : ({
+        name:select.selectedOptions[0].textContent,quantity:quantity.valueAsNumber,price:price.valueAsNumber,
+        cost:select.value === "original" ? original.cost : costOf(recipe())
+      })});
+      line.append(button("Remover marmita",() => { lines.delete(line); line.remove(); }));
+      container.append(line);
+      searchable(select);
+      update();
+    }
+    channel.addEventListener("change",() => lines.forEach(row => row.update()));
+    if (previous?.meals?.length) previous.meals.forEach(add);
+    else if (previous?.quantity) add({name:previous.name,quantity:previous.quantity,
+      price:previous.mealPrice ?? previous.totals.revenue / previous.quantity / 100,
+      cost:previous.unitCost ?? previous.totals.supplies / previous.quantity / 100});
+    else add();
+    container.after(button("+ Adicionar marmita",() => add()));
+    return () => [...lines.values()].map(row => row.read()).filter(Boolean);
   }
   function newSale(previous) {
     const saleFee = previous?.channel === "iFood" ? (previous.onlineFee ?? DEFAULT_ONLINE_FEE) : onlineFee;
-    const form = show(previous ? "Editar venda" : "Registrar venda",`<form>${recipeField}<div id="meal-fields" class="pair">${numeric("quantity","Quantos pratos?",1,"1")}${numeric("price","Preço por prato (R$)")}</div><div id="sale-drinks"></div><label>Data da venda<input type="date" name="date" required></label><label>Cliente (opcional)<input name="customer"></label><label>Onde vendeu?<select name="channel"><option value="direct">Venda direta</option><option value="ifood">iFood (${feeLabel(saleFee)})</option></select></label>${submit("Salvar venda")}</form>`);
+    const form = show(previous ? "Editar venda" : "Registrar venda",`<form>
+      <label>Onde vendeu?<select name="channel"><option value="direct">Venda direta</option><option value="ifood">iFood (${feeLabel(saleFee)})</option></select></label>
+      <div id="meals"></div><div id="sale-drinks"></div>
+      <label>Data da venda<input type="date" name="date" required></label><label>Cliente (opcional)<input name="customer"></label>${submit("Salvar venda")}</form>`);
     const fields = form.elements;
-    fields.date.value = todayInSaoPaulo();
-    if (previous) {
-      fields.date.value = previous.date ?? fields.date.value;
-      fields.customer.value = previous.customer ?? "";
-      fields.channel.value = previous.channel === "iFood" ? "ifood" : "direct";
-    }
-    if (previous?.quantity) {
-      fields.recipe.add(new Option(previous.name,"original"));
-      fields.recipe.disabled = true;
-      fields.quantity.value = previous.quantity;
-      fields.price.value = previous.mealPrice ?? previous.totals.revenue / previous.quantity / 100;
-    } else {
-      selectRecipe(form);
-      if (!previous && fields.recipe.options.length > 1) fields.recipe.selectedIndex = 1;
-      fillSalePrice(form);
-    }
-    const toggleMeal = () => {
-      const absent = fields.recipe.value === "";
-      form.querySelector("#meal-fields").hidden = absent;
-      fields.price.disabled = fields.quantity.disabled = absent;
-    };
-    fields.recipe.addEventListener("change",toggleMeal);
-    toggleMeal();
+    fields.date.value = previous?.date ?? todayInSaoPaulo();
+    fields.customer.value = previous?.customer ?? "";
+    fields.channel.value = previous?.channel === "iFood" ? "ifood" : "direct";
+    const readMeals = mealRows(form,previous);
     const readDrinks = saleDrinkRows(form,previous);
-    searchable(fields.recipe);
     onSubmit(form,(fields,result) => {
-      const soldDrinks = readDrinks();
-      const hasMeal = fields.recipe.value !== "";
-      if (!hasMeal && !soldDrinks.length) { result.textContent = "Escolha um prato ou adicione uma bebida."; return; }
-      const recipe = recipes[fields.recipe.value];
-      const price = hasMeal ? fields.price.valueAsNumber : 0;
-      const quantity = hasMeal ? fields.quantity.valueAsNumber : 0;
-      const cost = !hasMeal ? 0 : fields.recipe.value === "original"
-        ? (previous.unitCost ?? previous.totals.supplies / previous.quantity / 100) : costOf(recipe);
+      const meals = readMeals(), soldDrinks = readDrinks();
+      if (!meals.length && !soldDrinks.length) { result.textContent = "Escolha uma marmita ou adicione uma bebida."; return; }
+      const quantity = meals.reduce((sum,m) => sum+m.quantity,0);
       const isIfood = fields.channel.value === "ifood";
       const channel = isIfood ? "iFood" : "Venda direta";
-      const totals = saleTotals(quantity,price,cost,isIfood,soldDrinks,saleFee);
-      const sale = {name:hasMeal ? (recipe?.name ?? previous.name) : "",quantity,channel,date:fields.date.value,
-        customer:fields.customer.value.trim(),unitCost:cost,mealPrice:price,drinks:soldDrinks,onlineFee:isIfood ? saleFee : 0,totals};
+      const totals = saleTotals(0,0,0,isIfood,[...meals,...soldDrinks],saleFee);
+      const name = meals.length === 1 ? meals[0].name : meals.map(m => m.quantity+" × "+m.name).join(" + ");
+      const sale = {name,quantity,meals,channel,date:fields.date.value,
+        customer:fields.customer.value.trim(),drinks:soldDrinks,onlineFee:isIfood ? saleFee : 0,totals};
       if (previous) sales[sales.indexOf(previous)] = sale;
       else sales.unshift(sale);
       editor.close();
