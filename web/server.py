@@ -253,6 +253,10 @@ class Handler(BaseHTTPRequestHandler):
             type(updated["onlineFee"]) is not int or not 0 <= updated["onlineFee"] < 10000
         ):
             raise ValueError("Informe uma taxa entre 0% e 99,99%.")
+        if "vrFee" in updated and (
+            type(updated["vrFee"]) is not int or not 0 <= updated["vrFee"] <= 10000
+        ):
+            raise ValueError("Taxa de VR inválida.")
         if "company" in updated:
             company = updated["company"]
             limits = {"name": 120, "email": 150, "phone": 40, "logo": 350000}
@@ -278,6 +282,8 @@ class Handler(BaseHTTPRequestHandler):
             saved.update({key: updated[key] for key in COLLECTIONS})
             if "onlineFee" in updated:
                 saved["onlineFee"] = updated["onlineFee"]
+            if "vrFee" in updated:
+                saved["vrFee"] = updated["vrFee"]
             if "company" in updated:
                 saved["company"] = {key: company.get(key, "").strip() for key in limits}
             result = db.execute(
