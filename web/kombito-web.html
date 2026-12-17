@@ -51,6 +51,11 @@
   .report .amounts { grid-template-columns:repeat(auto-fit,minmax(130px,1fr)); }
   .report .amounts > div { border:1px solid var(--line); background:var(--bg); border-radius:10px; padding:12px; }
   .report .amounts small { display:block; margin-top:5px; font-size:.75rem; }
+  .results-grid { display:grid; grid-template-columns:repeat(auto-fit,minmax(min(100%,245px),1fr)); gap:12px; margin-bottom:10px; }
+  .category-result { padding:14px; border:1px solid var(--line); border-radius:12px; background:var(--bg); }
+  .report .category-result h2 { margin:0 0 12px; }
+  .category-result div { display:flex; justify-content:space-between; flex-wrap:wrap; gap:6px; margin:6px 0; }
+  .category-result div:last-child { border-top:1px solid var(--line); padding-top:10px; color:var(--accent); font-weight:700; }
   .report-table { overflow-x:auto; }
   .report-table table { width:100%; border-collapse:collapse; }
   .report-table th, .report-table td { padding:8px 10px; text-align:left; border-bottom:1px solid var(--line); }
@@ -426,6 +431,41 @@
     section.append(wrapper);
     return section;
   }
+  function categoryResults(entries) {
+    const groups = ["Pratos","Bebidas","Adicionais"].map(name => ({name,qty:0,revenue:0,cost:0,fees:0}));
+    for (const sale of entries) {
+      const {revenue,supplies,fee,vrFee=0} = sale.totals;
+      const drinks = sale.drinks ?? [];
+      const extras = (sale.meals ?? []).flatMap(m => m.extras ?? []);
+      const qty = items => items.reduce((n,it) => n+it.quantity,0);
+      const gross = items => items.reduce((n,it) => n+Math.round(it.price*100)*it.quantity,0);
+      const cost = items => items.every(it => Number.isFinite(it.cost)) ?
+        Math.round(items.reduce((n,it) => n+it.cost*it.quantity,0)*100) : null;
+      const counts = [sale.quantity || 0,qty(drinks),qty(extras)];
+      const values = [0,counts[0] ? gross(drinks) : revenue,gross(extras)];
+      values[0] = revenue-values[1]-values[2];
+      const costs = [null,counts[0] ? cost(drinks) : supplies,cost(extras)];
+      if (Number.isFinite(supplies) && costs.slice(1).every(Number.isFinite)) {
+        costs[0] = supplies-costs[1]-costs[2];
+        if (costs[0] < 0) {
+          const largest = costs[1] >= costs[2] ? 1 : 2;
+          costs[largest] += costs[0];
+          costs[0] = 0;
+        }
+      } else if (sale.meals?.length) costs[0] = cost(sale.meals);
+      let running = 0;
+      for (const [idx,g] of groups.entries()) {
+        if (!counts[idx]) continue;
+        g.qty += counts[idx];
+        g.revenue += values[idx];
+        const share = amount => revenue ? Math.round(amount*(running+values[idx])/revenue)-Math.round(amount*running/revenue) : 0;
+        g.fees = g.fees == null || !Number.isFinite(fee) ? null : g.fees+share(fee)+share(vrFee);
+        g.cost = g.cost == null || !Number.isFinite(costs[idx]) ? null : g.cost+costs[idx];
+        running += values[idx];
+      }
+    }
+    return groups;
+  }
   function renderReports(entries) {
     if (!entries.length) {
       list.append(row("Nenhuma venda nesse período","Escolha outro período para consultar os relatórios."));
@@ -465,13 +505,22 @@
       const group = entries.filter(sale => (sale.historical || !["iFood","Venda direta"].includes(sale.channel) ? "" : sale.channel) === channel);
       if (group.length) origins.push([label,group.length,cash(summarizeSales(group).revenue)]);
     }
-    const categories = [
-      ["Pratos",summary.meals,cash(summary.mealRevenue)],
-      ["Refrigerantes e outras bebidas",summary.drinks,cash(summary.drinkRevenue)]
-    ];
-    if (summary.extraCount) categories.push(["Adicionais",summary.extraCount,cash(summary.extraRevenue)]);
-    if (summary.unclassified) categories.push(["Sem detalhamento","—",cash(summary.unclassified)]);
-    report.append(reportTable("Faturamento por categoria",["Categoria","Qtd.","Valor vendido"],categories));
+    const breakdown = element("div","","results-grid");
+    for (const g of categoryResults(entries)) {
+      if (!g.qty && g.name === "Adicionais") continue;
+      const section = element("section","","category-result");
+      section.append(element("h2",g.name+" · "+g.qty));
+      const profit = g.cost == null || g.fees == null ? null : g.revenue-g.cost-g.fees;
+      for (const [label,value] of [["Vendido",g.revenue],["Custo",g.cost],["Taxas",g.fees],["Lucro estimado",profit]]) {
+        const line = element("div");
+        line.append(element("span",label),element("strong",Number.isFinite(value) ? cash(value) : "Pendente"));
+        section.append(line);
+      }
+      breakdown.append(section);
+    }
+    report.prepend(element("h2","Resultado por categoria"),breakdown,
+      element("small","As taxas de cada pedido são divididas conforme o valor vendido em cada categoria."),
+      element("h2","Total geral"));
     report.append(reportTable("Vendas por origem",["Origem","Pedidos","Faturamento"],origins));
     report.append(reportTable("Vendas por dia",["Data","Pedidos","Faturamento"],
       [...summary.days].map(([date,day]) => [date ? date.split("-").reverse().join("/") : "Sem data",day.count,cash(day.revenue)])));
@@ -1306,6 +1355,18 @@
     if (drinks.length) container.before(itemHead("Bebida","Adicionar bebida",() => add()));
     return () => [...readLines.values()].map(read => read());
   }
+  function lastMealPrice(recipe,channel) {
+    if (!recipe) return null;
+    const key = name => name?.trim().replace(/\s+/g," ").toLowerCase();
+    const prices = sales.filter(s => !s.historical && s.channel === channel)
+      .sort((a,b) => (b.date ?? "").localeCompare(a.date ?? ""));
+    for (const sale of prices) {
+      const items = sale.meals ?? [{name:sale.name,price:sale.mealPrice}];
+      const item = items.find(m => key(m.name) === key(recipe.name) && Number.isFinite(m.price));
+      if (item) return item.price;
+    }
+    return null;
+  }
   function mealRows(form,previous) {
     const container = form.querySelector("#meals");
     const channel = form.elements.channel;
@@ -1330,8 +1391,10 @@
         line.querySelector(".pair").hidden = quantity.disabled = price.disabled = empty;
         const r = recipe();
         const saved = select.value === "original" && previous.channel === (channel.value === "ifood" ? "iFood" : "Venda direta");
-        price.value = (saved ? original.price : channel.value === "ifood" ? r?.ifoodPrice : r?.price) ?? "";
-        hint.textContent = empty || price.value ? "" : "Informe o preço deste canal.";
+        const configured = saved ? original.price : channel.value === "ifood" ? r?.ifoodPrice : r?.price;
+        const last = configured == null ? lastMealPrice(r,channel.value === "ifood" ? "iFood" : "Venda direta") : null;
+        price.value = configured ?? last ?? "";
+        hint.textContent = empty || configured != null ? "" : last != null ? "Último preço neste canal" : "Informe o preço deste canal.";
       }
       select.addEventListener("change",update);
       price.addEventListener("input",() => { hint.textContent = ""; });
