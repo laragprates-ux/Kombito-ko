@@ -38,6 +38,10 @@
   .recipe-footer .danger { color:#ffb7ae; }
   .row + .row { border-top:1px solid var(--line); }
   .row small { display:block; margin-top:4px; }
+  #meals fieldset { min-width:0; margin:12px 0; padding:10px; border:1px solid var(--line); border-radius:10px; }
+  #meals .sale { padding:12px 0; }
+  #meals button { margin:6px 4px 0 0; }
+  #meals .pair { grid-template-columns:repeat(2,minmax(0,1fr)); }
   .sale { padding:14px 18px; }
   .sale + .sale { border-top:1px solid var(--line); }
   .sale .row { padding:0; }
@@ -570,6 +574,11 @@
             const index = sales.indexOf(sale);
             if (index >= 0) sales.splice(index,1);
           })));
+        }
+        for (const meal of sale.meals ?? []) {
+          for (const extra of meal.extras ?? []) {
+            card.append(element("p",meal.name+" · "+extra.quantity+" × adicional de "+extra.name.toLowerCase()+" · "+format(extra.quantity*extra.price)));
+          }
         }
         if (sale.drinks?.length) card.append(element("small",sale.drinks.map(item => `${item.quantity} × ${item.name}`).join(" · ")));
         list.append(card);
@@ -1293,7 +1302,34 @@
       }
       select.addEventListener("change",update);
       price.addEventListener("input",() => { hint.textContent = ""; });
+      const extras = element("div","");
+      const portions = new Map();
+      function addExtra(item) {
+        const block = element("fieldset","");
+        block.innerHTML = `<legend>Adicional</legend><div class="pair"><label>Tipo<select><option>Carne</option><option>Frango</option></select></label>${numeric("extraQty","Porções",1,"1")}</div>
+          <div class="pair">${numeric("extraPrice","Preço por porção (R$)")}${numeric("extraCost","Custo por porção (R$)")}</div>`;
+        const type = block.querySelector("select");
+        const [qty,amount,cost] = block.querySelectorAll("input");
+        type.value = item?.name ?? "Carne";
+        qty.value = item?.quantity ?? 1;
+        amount.value = item?.price ?? "";
+        cost.value = item?.cost ?? "";
+        type.addEventListener("change",() => { amount.value = cost.value = ""; });
+        portions.set(block,() => ({name:type.value,quantity:qty.valueAsNumber,price:amount.valueAsNumber,cost:cost.valueAsNumber}));
+        block.append(button("Remover adicional",() => { portions.delete(block); block.remove(); }));
+        extras.insertBefore(block,extraButton);
+      }
+      const extraButton = button("+ Adicionar carne ou frango",() => addExtra());
+      extras.append(extraButton);
+      line.append(extras);
+      (original?.extras ?? []).forEach(addExtra);
+      function syncExtras() {
+        extraButton.hidden = !select.value;
+      }
+      select.addEventListener("change",syncExtras);
+      syncExtras();
       lines.set(line,{update,read:() => !select.value ? null : ({
+        extras:[...portions.values()].map(read => read()),
         name:select.selectedOptions[0].textContent,quantity:quantity.valueAsNumber,price:price.valueAsNumber,
         cost:select.value === "original" ? original.cost : costOf(recipe())
       })});
@@ -1325,11 +1361,14 @@
     const readDrinks = saleDrinkRows(form,previous);
     onSubmit(form,(fields,result) => {
       const meals = readMeals(), soldDrinks = readDrinks();
+      if (meals.reduce((n,m) => n+m.extras.length,0) !== form.querySelectorAll('[name="extraQty"]').length) {
+        result.textContent = "Escolha a marmita para cada adicional ou remova o adicional."; return;
+      }
       if (!meals.length && !soldDrinks.length) { result.textContent = "Escolha uma marmita ou adicione uma bebida."; return; }
       const quantity = meals.reduce((sum,m) => sum+m.quantity,0);
       const isIfood = fields.channel.value === "ifood";
       const channel = isIfood ? "iFood" : "Venda direta";
-      const totals = saleTotals(0,0,0,isIfood,[...meals,...soldDrinks],saleFee);
+      const totals = saleTotals(0,0,0,isIfood,[...meals,...meals.flatMap(m => m.extras),...soldDrinks],saleFee);
       const name = meals.length === 1 ? meals[0].name : meals.map(m => m.quantity+" × "+m.name).join(" + ");
       const sale = {name,quantity,meals,channel,date:fields.date.value,
         customer:fields.customer.value.trim(),drinks:soldDrinks,onlineFee:isIfood ? saleFee : 0,totals};
