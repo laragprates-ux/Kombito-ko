@@ -1379,6 +1379,7 @@
       <label class="vr-toggle"><input type="checkbox" name="useVR">Recebido por vale-alimentação (VR)</label>
       <div id="vr-options" hidden>
         <label>Taxa do VR (%)<input type="number" name="vrRate" min="0" max="100" step="0.01" required></label>
+        <small>Confira a taxa no extrato. A estimativa de 5,86% usa o repasse de R$ 22,67 em uma venda de R$ 28,90.</small>
         <label>Aplicar a taxa sobre<select name="vrBase"><option value="total">Total da venda</option><option value="partial">Parte paga com VR</option><option value="net">Valor após a taxa do iFood</option></select></label>
         <label hidden>Valor pago com VR (R$)<input name="vrAmount" type="number" min="0.01" step="0.01" required></label>
       </div>
@@ -1394,8 +1395,13 @@
     const preview = form.querySelector("#vr-preview");
     fields.useVR.checked = Boolean(previous?.vr);
     const lastVR = previous?.vr ?? sales.find(sale => sale.vr)?.vr;
-    fields.vrRate.value = lastVR ? lastVR.rate / 100 : "";
-    fields.vrBase.value = previous?.vr?.base ?? "total";
+    fields.vrRate.value = lastVR ? lastVR.rate / 100 : "5.86";
+    fields.vrBase.value = previous?.vr?.base ?? (fields.channel.value === "ifood" ? "net" : "total");
+    let baseChosen = Boolean(previous?.vr);
+    fields.vrBase.addEventListener("change",() => { baseChosen = true; });
+    fields.channel.addEventListener("change",() => {
+      if (!baseChosen) fields.vrBase.value = fields.channel.value === "ifood" ? "net" : "total";
+    });
     fields.vrAmount.value = previous?.vr?.amount != null ? previous.vr.amount / 100 : "";
     function readVR() {
       if (!fields.useVR.checked) return null;
