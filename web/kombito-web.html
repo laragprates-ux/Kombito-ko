@@ -53,6 +53,14 @@
   .amounts { display:grid; grid-template-columns:repeat(auto-fit,minmax(110px,1fr)); gap:12px; margin:14px 0 0; }
   .amounts dt { color:var(--muted); font-size:.88rem; }
   .amounts dd { margin:4px 0 0; font-weight:700; }
+  .balance { display:flex; justify-content:space-between; gap:10px; flex-wrap:wrap; margin:10px 0; color:var(--muted); }
+  .balance strong { color:var(--text); }
+  .balance.gross,.balance.net { font-size:1.12rem; font-weight:700; color:var(--text); margin:16px 0; }
+  .balance.net { border-top:1px solid var(--line); padding-top:14px; margin-bottom:6px; }
+  .balance.net strong { color:#72dfa5; }
+  .overview h3 { font-size:1rem; margin:22px 0 10px; border-top:1px solid var(--line); padding-top:18px; }
+  .overview h3:last-child { margin-bottom:0; }
+  @media(max-width:600px) { #sales-filters > .pair:first-child { grid-template-columns:1fr; } }
   .sales-filters { margin-top:20px; }
   .sales-filters label { margin:0; }
   .date-range { margin-top:12px; }
@@ -124,7 +132,9 @@
         <option value="last-two">Ontem e hoje</option>
         <option value="3">Últimos 3 dias</option>
         <option value="7">Últimos 7 dias</option>
-        <option value="custom">Período específico</option>
+        <option value="week">Esta semana</option>
+        <option value="month">Este mês</option>
+        <option value="custom">Personalizado</option>
       </select></label>
       <label>Organizar por data<select id="sales-order"><option value="newest">Mais recentes primeiro</option><option value="oldest">Mais antigas primeiro</option></select></label>
     </div>
@@ -250,6 +260,10 @@
   function salesInPeriod(entries, period, from, to, order, today) {
     if (period === "today") from = to = today;
     if (period === "yesterday") from = to = daysBefore(today,1);
+    if (period === "week" || period === "month") {
+      from = period === "month" ? today.slice(0,8)+"01" : daysBefore(today,(new Date(today+"T00:00:00Z").getUTCDay()+6)%7);
+      to = today;
+    }
     if (period === "last-two" || period === "3" || period === "7") {
       from = daysBefore(today,period === "last-two" ? 1 : Number(period) - 1);
       to = today;
@@ -322,7 +336,7 @@
     }
     card.append(heading);
     const amounts = element("dl","","amounts");
-    const labels = {revenue:"Total vendido",fee:"Ficou com o iFood",supplies:"Custo dos produtos",profit:"Seu lucro"};
+    const labels = {revenue:"Total vendido",supplies:"Custo dos produtos",fee:"Taxas do iFood",profit:"Lucro estimado"};
     for (const [key,label] of Object.entries(labels)) {
       const metric = element("div","");
       metric.append(element("dt",label),element("dd",totals[key] == null ? "Não informado" : format(totals[key] / 100)));
@@ -516,26 +530,31 @@
       if (!sales.length) list.append(row("Nenhuma venda registrada","Clique em Registrar venda para adicionar a primeira."));
       else if (!visibleSales.length) list.append(row("Nenhuma venda nesse período","Escolha outro período para consultar o histórico."));
       else {
-        const total = {quantity:0,drinks:0,revenue:0,fee:0,supplies:0,profit:0};
-        for (const sale of visibleSales) {
-          total.quantity += sale.quantity;
-          total.drinks += drinkCount(sale);
-          for (const key of Object.keys(sale.totals)) {
-            total[key] = total[key] == null || sale.totals[key] == null ? null : total[key] + sale.totals[key];
-          }
+        const sum = summarizeSales(visibleSales);
+        const panel = element("article","","sale overview");
+        panel.append(row("Resumo de vendas",saleCounts(sum.meals,sum.drinks)));
+        const line = (label,cents,css="") => {
+          const item = element("div","","balance "+css);
+          item.append(element("span",label),element("strong",cents == null ? "Pendente" : format(cents/100)));
+          panel.append(item);
+        };
+        const n = visibleSales.length;
+        line("Total vendido",sum.revenue,"gross");
+        line(sum.costCount === n ? "Custo dos produtos" : "Custos conhecidos",sum.costCount ? sum.cost : null);
+        line(sum.feeCount === n ? "Taxas do iFood" : "Taxas conhecidas do iFood",sum.feeCount ? sum.fees : null);
+        const missing = n - sum.resultCount;
+        line(missing ? "Lucro parcial" : "Lucro estimado",sum.resultCount ? sum.result : null,"net");
+        if (missing) panel.append(element("small",missing === 1 ?
+          "1 venda ficou fora do lucro por falta de custo ou taxa." :
+          missing+" vendas ficaram fora do lucro por falta de custo ou taxa."));
+        else if (sum.revenue > 0) panel.append(element("small","Margem estimada de "+(sum.result/sum.revenue).toLocaleString("pt-BR",{style:"percent",maximumFractionDigits:1})));
+        panel.append(element("h3","Vendas por origem"));
+        for (const [channel,label] of [["iFood","iFood"],["Venda direta","Vendas diretas"],["","Origem desconhecida"]]) {
+          const group = visibleSales.filter(sale => (sale.historical || !["iFood","Venda direta"].includes(sale.channel) ? "" : sale.channel) === channel);
+          if (channel || group.length) line(label,summarizeSales(group).revenue);
         }
-        const sold = saleCounts(total.quantity,total.drinks);
-        list.append(salesCard("Resumo de vendas",sold,total));
-        const testSales = visibleSales.filter(sale => !sale.historical);
-        if (testSales.length && testSales.length !== visibleSales.length) {
-          const testTotals = {revenue:0,fee:0,supplies:0,profit:0};
-          const quantity = testSales.reduce((count,sale) => {
-            for (const key of Object.keys(testTotals)) testTotals[key] += sale.totals[key];
-            return count + sale.quantity;
-          },0);
-          list.append(salesCard("Vendas registradas na prévia",
-            saleCounts(quantity,testSales.reduce((count,sale) => count + drinkCount(sale),0)),testTotals));
-        }
+        panel.append(element("h3","Histórico de vendas"));
+        list.append(panel);
       }
       for (const sale of visibleSales) {
         const quantity = saleCounts(sale.quantity,drinkCount(sale));
