@@ -66,6 +66,10 @@
   .overview h3:last-child { margin-bottom:0; }
   @media(max-width:600px) { #sales-filters > .pair:first-child { grid-template-columns:1fr; } }
   .sales-filters { margin-top:20px; }
+  .vr-toggle { display:flex; gap:10px; align-items:center; min-height:44px; cursor:pointer; }
+  .vr-toggle input { width:21px; height:21px; min-height:0; flex:none; margin:0; accent-color:var(--accent); }
+  #vr-options { padding:0 12px 12px; border:1px solid var(--line); border-radius:10px; }
+  #vr-preview { line-height:1.6; white-space:pre-line; }
   .sales-filters label { margin:0; }
   .date-range { margin-top:12px; }
   .date-range[hidden], .sales-filters[hidden], #meal-fields[hidden] { display:none; }
@@ -341,7 +345,7 @@
     }
     card.append(heading);
     const amounts = element("dl","","amounts");
-    const labels = {revenue:"Total vendido",supplies:"Custo dos produtos",fee:"Taxas do iFood",profit:"Lucro estimado"};
+    const labels = {revenue:"Total vendido",supplies:"Custo dos produtos",fee:"Taxas do iFood",...(totals.vrFee != null ? {vrFee:"Taxa do VR"} : {}),profit:"Lucro estimado"};
     for (const [key,label] of Object.entries(labels)) {
       const metric = element("div","");
       metric.append(element("dt",label),element("dd",totals[key] == null ? "Não informado" : format(totals[key] / 100)));
@@ -352,9 +356,14 @@
   }
   function summarizeSales(entries) {
     const summary = {revenue:0,cost:0,costRevenue:0,costCount:0,estimated:0,
-      fees:0,feeCount:0,result:0,resultCount:0,meals:0,drinks:0,days:new Map(),dishes:new Map()};
+      fees:0,vrFees:0,vrCount:0,feeCount:0,result:0,resultCount:0,meals:0,drinks:0,days:new Map(),dishes:new Map()};
     for (const sale of entries) {
       const {revenue, supplies:cost, fee} = sale.totals ?? {};
+      const vrFee = sale.totals?.vrFee ?? 0;
+      if (sale.totals?.vrFee != null) {
+        summary.vrFees += vrFee;
+        summary.vrCount++;
+      }
       const quantity = sale.quantity || 0;
       summary.meals += quantity;
       summary.drinks += (sale.drinks ?? []).reduce((total,drink) => total + drink.quantity,0);
@@ -379,7 +388,7 @@
         summary.costCount++;
         if (sale.estimated) summary.estimated++;
         if (Number.isFinite(fee)) {
-          summary.result += revenue - cost - fee;
+          summary.result += revenue - cost - fee - vrFee;
           summary.resultCount++;
         }
       }
@@ -423,7 +432,8 @@
       ["Pedidos",entries.length,saleCounts(summary.meals,summary.drinks)],
       ["Custo dos produtos",summary.costCount ? cash(summary.cost) : "—",coverage(summary.costCount)],
       ["CMV",cmv,coverage(summary.costCount)],
-      ["Taxas de venda",summary.feeCount ? cash(summary.fees) : "—",coverage(summary.feeCount)],
+      ["Taxas do iFood",summary.feeCount ? cash(summary.fees) : "—",coverage(summary.feeCount)],
+      ["Taxas do VR",cash(summary.vrFees),summary.vrCount === 1 ? "1 venda com VR" : summary.vrCount+" vendas com VR"],
       ["Resultado após custos e taxas",summary.resultCount ? cash(summary.result) : "—",coverage(summary.resultCount)],
     ];
     for (const [name,value,detail] of cards) {
@@ -549,6 +559,7 @@
         line("Total vendido",sum.revenue,"gross");
         line(sum.costCount === n ? "Custo dos produtos" : "Custos conhecidos",sum.costCount ? sum.cost : null);
         line(sum.feeCount === n ? "Taxas do iFood" : "Taxas conhecidas do iFood",sum.feeCount ? sum.fees : null);
+        if (sum.vrCount) line("Taxas do VR",sum.vrFees);
         const missing = n - sum.resultCount;
         line(missing ? "Lucro parcial" : "Lucro estimado",sum.resultCount ? sum.result : null,"net");
         if (missing) panel.append(element("small",missing === 1 ?
@@ -565,7 +576,7 @@
       }
       for (const sale of visibleSales) {
         const quantity = saleCounts(sale.quantity,drinkCount(sale));
-        const detail = [quantity,sale.historical ? "Canal não registrado" : sale.channel,sale.date?.split("-").reverse().join("/"),sale.customer,sale.estimated ? "Custo estimado" : ""].filter(Boolean).join(" · ");
+        const detail = [quantity,sale.historical ? "Canal não registrado" : sale.channel,sale.vr ? "VR "+feeLabel(sale.vr.rate) : "",sale.date?.split("-").reverse().join("/"),sale.customer,sale.estimated ? "Custo estimado" : ""].filter(Boolean).join(" · ");
         const title = sale.name || "Venda de bebidas";
         const card = salesCard(title,detail,sale.totals,sale.historical ? null : () => newSale(sale),() => confirmRemoval(title,() => {
           sales.splice(sales.indexOf(sale),1);
@@ -1351,18 +1362,69 @@
     container.after(button("+ Adicionar marmita",() => add()));
     return () => [...lines.values()].map(row => row.read()).filter(Boolean);
   }
+  function orderTotals(meals,drinks,isIfood,rate,vr) {
+    const totals = saleTotals(0,0,0,isIfood,[...meals,...meals.flatMap(m => m.extras),...drinks],rate);
+    if (vr) {
+      const base = vr.base === "partial" ? vr.amount : totals.revenue - (vr.base === "net" ? totals.fee : 0);
+      totals.vrFee = Math.round(base * vr.rate / FEE_SCALE);
+      if (totals.profit != null) totals.profit -= totals.vrFee;
+    }
+    return totals;
+  }
   function newSale(previous) {
     const saleFee = previous?.channel === "iFood" ? (previous.onlineFee ?? DEFAULT_ONLINE_FEE) : onlineFee;
     const form = show(previous ? "Editar venda" : "Registrar venda",`<form>
       <label>Onde vendeu?<select name="channel"><option value="direct">Venda direta</option><option value="ifood">iFood (${feeLabel(saleFee)})</option></select></label>
+      <label class="vr-toggle"><input type="checkbox" name="useVR">Recebido por vale-alimentação (VR)</label>
+      <div id="vr-options" hidden>
+        <label>Taxa do VR (%)<input type="number" name="vrRate" min="0" max="100" step="0.01" required></label>
+        <label>Aplicar a taxa sobre<select name="vrBase"><option value="total">Total da venda</option><option value="partial">Parte paga com VR</option><option value="net">Valor após a taxa do iFood</option></select></label>
+        <label hidden>Valor pago com VR (R$)<input name="vrAmount" type="number" min="0.01" step="0.01" required></label>
+      </div>
       <div id="meals"></div><div id="sale-drinks"></div>
-      <label>Data da venda<input type="date" name="date" required></label><label>Cliente (opcional)<input name="customer"></label>${submit("Salvar venda")}</form>`);
+      <p id="vr-preview" aria-live="polite" hidden></p><label>Data da venda<input type="date" name="date" required></label><label>Cliente (opcional)<input name="customer"></label>${submit("Salvar venda")}</form>`);
     const fields = form.elements;
     fields.date.value = previous?.date ?? todayInSaoPaulo();
     fields.customer.value = previous?.customer ?? "";
     fields.channel.value = previous?.channel === "iFood" ? "ifood" : "direct";
     const readMeals = mealRows(form,previous);
     const readDrinks = saleDrinkRows(form,previous);
+    const options = form.querySelector("#vr-options");
+    const preview = form.querySelector("#vr-preview");
+    fields.useVR.checked = Boolean(previous?.vr);
+    const lastVR = previous?.vr ?? sales.find(sale => sale.vr)?.vr;
+    fields.vrRate.value = lastVR ? lastVR.rate / 100 : "";
+    fields.vrBase.value = previous?.vr?.base ?? "total";
+    fields.vrAmount.value = previous?.vr?.amount != null ? previous.vr.amount / 100 : "";
+    function readVR() {
+      if (!fields.useVR.checked) return null;
+      const base = fields.vrBase.value;
+      return {base,rate:Math.round(fields.vrRate.valueAsNumber*100),
+        amount:base === "partial" ? Math.round(fields.vrAmount.valueAsNumber*100) : null};
+    }
+    function refreshVR() {
+      const enabled = fields.useVR.checked;
+      options.hidden = preview.hidden = fields.vrRate.disabled = fields.vrBase.disabled = !enabled;
+      fields.vrAmount.parentElement.hidden = fields.vrAmount.disabled = !enabled || fields.vrBase.value !== "partial";
+      fields.vrAmount.setCustomValidity("");
+      if (!enabled) return;
+      const vr = readVR();
+      const t = orderTotals(readMeals(),readDrinks(),fields.channel.value === "ifood",saleFee,vr);
+      if (vr.amount > t.revenue) {
+        preview.textContent = "O valor pago com VR ultrapassa o total da venda.";
+        fields.vrAmount.setCustomValidity(preview.textContent);
+        return;
+      }
+      if (!Number.isFinite(t.vrFee) || !t.revenue || !fields.vrRate.validity.valid || !fields.vrAmount.validity.valid) {
+        preview.textContent = "Preencha a taxa e os itens para conferir os descontos."; return;
+      }
+      preview.textContent = "Total vendido: "+format(t.revenue/100)+"\nTaxa do iFood: "+format(t.fee/100)+
+        "\nTaxa do VR: "+format(t.vrFee/100)+"\nApós as taxas: "+format((t.revenue-t.fee-t.vrFee)/100);
+    }
+    form.addEventListener("input",refreshVR);
+    form.addEventListener("change",refreshVR);
+    form.addEventListener("click",event => { if (event.target.closest('button[type="button"]')) refreshVR(); });
+    refreshVR();
     onSubmit(form,(fields,result) => {
       const meals = readMeals(), soldDrinks = readDrinks();
       if (meals.reduce((n,m) => n+m.extras.length,0) !== form.querySelectorAll('[name="extraQty"]').length) {
@@ -1372,9 +1434,10 @@
       const quantity = meals.reduce((sum,m) => sum+m.quantity,0);
       const isIfood = fields.channel.value === "ifood";
       const channel = isIfood ? "iFood" : "Venda direta";
-      const totals = saleTotals(0,0,0,isIfood,[...meals,...meals.flatMap(m => m.extras),...soldDrinks],saleFee);
+      const vr = readVR();
+      const totals = orderTotals(meals,soldDrinks,isIfood,saleFee,vr);
       const name = meals.length === 1 ? meals[0].name : meals.map(m => m.quantity+" × "+m.name).join(" + ");
-      const sale = {name,quantity,meals,channel,date:fields.date.value,
+      const sale = {name,quantity,meals,channel,vr,date:fields.date.value,
         customer:fields.customer.value.trim(),drinks:soldDrinks,onlineFee:isIfood ? saleFee : 0,totals};
       if (previous) sales[sales.indexOf(previous)] = sale;
       else sales.unshift(sale);
